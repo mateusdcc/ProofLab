@@ -1,81 +1,52 @@
-import { AlertCircle, AlertTriangle, Braces, Check, ChevronDown, ChevronRight, Circle, CircleDot, Clipboard, CodeXml, CornerDownRight, GitBranch, Info, PanelRightClose, Target, Terminal, X } from "lucide-react"
+import { AlertCircle, AlertTriangle, Check, ChevronRight, Clipboard, CodeXml, CornerDownRight, GitBranch, Info, PanelRightClose, Terminal, X } from "lucide-react"
 import { useState } from "react"
 import { MathFormula } from "./MathFormula"
 import { Button, Tabs, TabsContent, TabsList, TabsTrigger } from "./ui/workspace"
-import { readableMath, type Binder, type CheckResult, type Diagnostic, type Entry, type Subgoal } from "../deck"
-
-export function previewSubgoals(text: string): Subgoal[] {
-  return text.split("\n").flatMap((row, index) => {
-    const match = /^( *)to show \[([A-Za-z]\w*)\]:\s*(.+?)\.?\s*$/i.exec(row)
-    if (!match || match[1].length % 2 !== 0) return []
-    return [{ line: index + 1, depth: match[1].length / 2 + 1, label: match[2], target: match[3] }]
-  })
-}
-
-export function subgoalPath(text: string, subgoals: Subgoal[], cursor: number) {
-  const lines = text.split("\n")
-  return subgoals.filter((goal) => goal.line <= cursor && lines.slice(goal.line, cursor).every((line, index) => {
-    return (line.trim() === "" && index < cursor - goal.line - 1) || (line.match(/^ */)?.[0].length ?? 0) >= goal.depth * 2
-  }))
-}
-
-function parseGoals(trace: string | undefined) {
-  if (!trace) return []
-  return trace.split(/\n\n(?=case |(?=[\p{L}_].* : ))/u).flatMap((part) => {
-    const rows = part.split("\n")
-    const turnstile = rows.findIndex((row) => row.startsWith("⊢"))
-    if (turnstile < 0) return []
-    const context = rows.slice(0, turnstile).flatMap((row): Binder[] => {
-      const separator = row.indexOf(" : ")
-      if (separator < 0) return []
-      const ids = row.slice(0, separator).trim().split(/\s+/)
-      return ids.filter((id) => !id.startsWith("prooflab_internal")).map((id) => ({ id, type: row.slice(separator + 3) }))
-    })
-    return [{
-      name: rows[0].startsWith("case ") ? rows[0].slice(5) : undefined,
-      context,
-      target: rows.slice(turnstile).join("\n").replace(/^⊢\s*/, ""),
-    }]
-  })
-}
+import { readableMath, type Binder, type CheckResult, type Deck, type Diagnostic, type Entry, type Subgoal } from "../deck"
+import { inspectProof } from "../proofState"
+import { bindingReference } from "../proofSymbols"
+import type { ReferenceDoc } from "../proofReference"
+import { InspectorCatalog } from "./InspectorCatalog"
 
 type ProofViewProps = {
+  deck: Deck
   entry: Entry
   text: string
   line: number
   column: number
   result: CheckResult | null
   subgoals: Subgoal[]
+  verified: readonly string[]
   checking: boolean
   reveal: (line: number) => void
+  openDoc: (doc: ReferenceDoc) => void
   close: () => void
 }
 
-export function ProofView({ entry, text, line, column, result, subgoals, checking, reveal, close }: ProofViewProps) {
+function ContextList({ context, open }: { context: Binder[]; open: (binder: Binder) => void }) {
+  if (!context.length) return <p className="inspector-empty">No local bindings.</p>
+  return <div className="inspector-context-list">{context.map((binder) => <button className="inspector-binding" key={binder.id}
+    onClick={() => open(binder)} title={"Open documentation for " + binder.id}>
+    <code>{binder.id}</code><span>:</span><code>{readableMath(binder.type)}</code>
+  </button>)}</div>
+}
+
+export function ProofView({ deck, entry, text, line, column, result, subgoals, verified, checking, reveal, openDoc, close }: ProofViewProps) {
   const [tab, setTab] = useState("state")
   const [copied, setCopied] = useState(false)
-  const [contextOpen, setContextOpen] = useState(true)
-  const [outlineOpen, setOutlineOpen] = useState(true)
-  const path = subgoalPath(text, subgoals, line)
-  const selected = path.at(-1)
-  const final = (result?.states ?? []).findLast((state) => state.phase === "final")
-  const before = (result?.states ?? []).filter((state) => state.phase === "before")
-  const current = selected?.line === line
-    ? before.find((state) => state.line > line && subgoalPath(text, [selected], state.line).length > 0)
-      ?? before.filter((state) => state.line === line).slice(1).at(0)
-    : before.findLast((state) => state.line === line)
-      ?? (selected ? before.findLast((state) => state.line > selected.line && state.line < line) : undefined)
-      ?? before.find((state) => state.line > line)
-      ?? final
-  const goals = parseGoals(current?.text)
+  const { selected, current, goals, declared, closed } = inspectProof(entry, text, subgoals, result, line, column)
   const activeGoal = goals[0]
+  const context = closed ? declared : activeGoal?.context ?? declared
   const target = activeGoal?.target ?? selected?.target ?? entry.goal
-  const context = activeGoal?.context ?? [...entry.variables ?? [], ...entry.hypotheses ?? []]
-  const lines = text.split("\n")
-  const lastStep = lines.findLastIndex((row) => row.trim() && !row.trimStart().startsWith("--")) + 1
-  const closed = result?.status === "verified"
-    && (!current || line > lastStep || (line === lastStep && column > (lines[lastStep - 1]?.trimEnd().length ?? 0)))
   const isDefinition = entry.kind === "definition"
+  const status = checking ? "Checking with Lean"
+    : result?.status === "verified" ? "Proof verified"
+      : result?.status === "definition" ? "Definition checked"
+        : result?.status === "error" ? "Proof has errors"
+          : result?.status === "unavailable" ? "Lean unavailable"
+            : result?.status === "open" ? "Open goals" : "Ready to check"
+
+  function openBinding(binder: Binder) { openDoc(bindingReference(deck.key, entry, binder, subgoals)) }
 
   async function copyLean() {
     if (!result?.lean) return
@@ -89,59 +60,63 @@ export function ProofView({ entry, text, line, column, result, subgoals, checkin
   }
 
   return <aside className="proof-pane" aria-label="Lean proof viewer">
-    <div className="panel-heading"><span><Target size={15} /> Lean Infoview</span><Button className="icon-button" title="Hide proof viewer" aria-label="Hide proof viewer" onClick={close}><PanelRightClose size={15} /></Button></div>
+    <div className="panel-heading">
+      <span>Inspector</span>
+      <Button className="icon-button" title="Hide inspector" aria-label="Hide proof viewer" onClick={close}><PanelRightClose size={15} /></Button>
+    </div>
     <Tabs value={tab} onValueChange={setTab} className="proof-tabs">
-      <TabsList className="proof-tab-list" aria-label="Infoview tabs">
-        <TabsTrigger value="state"><CircleDot size={14} /> Goals</TabsTrigger>
-        <TabsTrigger value="lean"><CodeXml size={15} /> Generated Lean</TabsTrigger>
+      <TabsList className="proof-tab-list" aria-label="Inspector views">
+        <TabsTrigger value="state">Goals</TabsTrigger>
+        <TabsTrigger value="symbols">Symbols</TabsTrigger>
+        <TabsTrigger value="propositions">Propositions</TabsTrigger>
+        <TabsTrigger value="lean" title="Generated Lean" aria-label="Generated Lean">Lean</TabsTrigger>
       </TabsList>
-      <TabsContent value="state" className="proof-scroll">
-        <div className="viewer-state">
+      <TabsContent value="state" className="proof-scroll inspector-goals">
+        <div className="inspector-statusline">
           <div className="viewer-status">
-            <span className={`status-dot ${checking ? "busy" : result?.status === "verified" || result?.status === "definition" ? "done" : result?.status === "error" ? "error" : "open"}`} />
-            {checking ? "Checking with Lean" : result?.status === "verified" ? "Proof verified" : result?.status === "definition" ? "Definition checked" : result?.status === "error" ? "Proof has errors" : result?.status === "unavailable" ? "Lean unavailable" : result?.status === "open" ? "Open goals" : "Ready to check"}
+            <span className={"status-dot " + (checking ? "busy" : result?.status === "verified" || result?.status === "definition" ? "done" : result?.status === "error" ? "error" : "open")} />
+            {status}
           </div>
-          {result?.translated ? <div className="translation-note">{result.translated} translated {result.translated === 1 ? "step" : "steps"}</div> : null}
-          {!isDefinition && !closed && <>
-            <button className="section-toggle" onClick={() => setContextOpen(!contextOpen)} aria-expanded={contextOpen}>
-              {contextOpen ? <ChevronDown size={14} /> : <ChevronRight size={14} />} Local context
-            </button>
-            {contextOpen && <div className="context-list">
-              {context.length ? context.map((item, index) => <div className="context-row" key={`${index}-${item.id}`}>
-                <code className={entry.hypotheses?.some((hypothesis) => hypothesis.id === item.id) || item.id.startsWith("S") ? "context-reference" : ""}>{item.id}</code>
-                <span>:</span><code>{readableMath(item.type)}</code>
-              </div>) : <span className="context-empty">No local assumptions</span>}
-            </div>}
-            <div className="target-card">
-              <div><span><Target size={13} /> {result?.status === "verified" && current ? `Before line ${current.line}` : "Target"}</span>{selected && <code>{selected.label}</code>}</div>
-              <strong><MathFormula text={`⊢ ${target ?? ""}`} /></strong>
-            </div>
-            {goals.slice(1).map((goal, index) => <div className="target-card secondary-target" key={index}>
-              <div><span><Target size={13} /> {goal.name || `Goal ${index + 2}`}</span></div>
-              <strong><MathFormula text={`⊢ ${goal.target}`} /></strong>
-              {goal.context.length > 0 && <div className="secondary-context">{goal.context.map((item) =>
-                <code key={item.id}>{item.id} : {readableMath(item.type)}</code>)}</div>}
-            </div>)}
-          </>}
-          {closed && <div className="viewer-empty"><Check size={18} /> No remaining goals.</div>}
-          {isDefinition && <div className="target-card">
-            <div><span><Braces size={13} /> Definition</span></div><strong><MathFormula text={entry.value ?? ""} /></strong>
-          </div>}
+          {current && !closed && !isDefinition && <code>Ln {current.line}</code>}
         </div>
-        {!isDefinition && <div className="viewer-outline">
-          <button className="section-toggle" onClick={() => setOutlineOpen(!outlineOpen)} aria-expanded={outlineOpen}>
-            {outlineOpen ? <ChevronDown size={14} /> : <ChevronRight size={14} />} Proof outline
-          </button>
-          {outlineOpen && <div className="outline-tree">
-            <button className="outline-root" onClick={() => reveal(1)}>{result?.status === "verified" ? <Check size={14} className="done-text" /> : <Circle size={12} />}<span>{readableMath(entry.goal ?? "")}</span></button>
-            {subgoals.map((goal) => <button key={goal.line} className={selected?.line === goal.line ? "active" : ""} style={{ paddingLeft: 13 + (goal.depth - 1) * 13 }} onClick={() => reveal(goal.line)}>
+        {!!result?.translated && <div className="translation-note">{result.translated} translated {result.translated === 1 ? "step" : "steps"}</div>}
+        {isDefinition && <section className="inspector-target">
+          <h3>Definition</h3><MathFormula text={entry.value ?? ""} />
+        </section>}
+        {closed && <div className="viewer-empty"><Check size={16} /> No remaining goals.</div>}
+        {!isDefinition && !closed && <>
+          <section className="inspector-target">
+            <h3>{result?.status === "verified" && current ? "Before line " + current.line : "Target"}{selected && <code>{selected.label}</code>}</h3>
+            <MathFormula text={"⊢ " + (target ?? "")} />
+          </section>
+          <details className="inspector-disclosure" open>
+            <summary><ChevronRight size={14} /> Local context <small>{context.length}</small></summary>
+            <ContextList context={context} open={openBinding} />
+          </details>
+          {goals.length > 1 && <details className="inspector-disclosure">
+            <summary><ChevronRight size={14} /> Other goals <small>{goals.length - 1}</small></summary>
+            <div className="inspector-other-goals">{goals.slice(1).map((goal, index) => <section key={index}>
+              <h3>{goal.name || "Goal " + (index + 2)}</h3>
+              <MathFormula text={"⊢ " + goal.target} />
+              {(goal.context.length !== context.length || goal.context.some((binding, i) => binding.id !== context[i]?.id || binding.type !== context[i]?.type)) && <ContextList context={goal.context} open={openBinding} />}
+            </section>)}</div>
+          </details>}
+        </>}
+        {!isDefinition && subgoals.length > 0 && <details className="inspector-disclosure">
+          <summary><ChevronRight size={14} /> Proof outline <small>{subgoals.length}</small></summary>
+          <div className="outline-tree">
+            {subgoals.map((goal) => <button key={goal.line} className={selected?.line === goal.line ? "active" : ""}
+              style={{ paddingLeft: 9 + (goal.depth - 1) * 13 }} onClick={() => reveal(goal.line)}>
               <CornerDownRight size={13} /><code>{goal.label}</code><span>{readableMath(goal.target)}</span>
             </button>)}
-          </div>}
-        </div>}
+          </div>
+        </details>}
       </TabsContent>
+      {(["symbols", "propositions"] as const).map((mode) => <TabsContent value={mode} className="proof-scroll inspector-index" key={mode}>
+        <InspectorCatalog {...{ mode, deck, active: entry, subgoals, context, verified, openDoc }} />
+      </TabsContent>)}
       <TabsContent value="lean" className="proof-scroll lean-output">
-        <div className="lean-output-heading"><span><CodeXml size={14} /> Lean 4</span>
+        <div className="lean-output-heading"><span><CodeXml size={14} /> Generated Lean</span>
           <Button className="icon-button copy-button" title="Copy generated Lean" aria-label="Copy generated Lean" disabled={!result?.lean} onClick={() => void copyLean()}>
             {copied ? <Check size={14} /> : <Clipboard size={14} />}
           </Button>
@@ -151,7 +126,6 @@ export function ProofView({ entry, text, line, column, result, subgoals, checkin
     </Tabs>
   </aside>
 }
-
 export function Problems({ diagnostics, checking, open, onToggle, reveal }: {
   diagnostics: Diagnostic[]; checking: boolean; open: boolean; onToggle: () => void; reveal: (line: number) => void
 }) {

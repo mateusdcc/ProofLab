@@ -1,0 +1,119 @@
+export type Example = { code: string; label: string }
+
+export type ReferenceDoc = {
+  id: string
+  title: string
+  kind: string
+  summary: string
+  syntax?: string
+  examples: readonly Example[]
+  notes?: readonly string[]
+  entryId?: string
+  deckKey?: string
+  formula?: { text: string; latex?: string }
+}
+
+type TopicGroup = "Steps" | "Clauses" | "Methods" | "Notation" | "Types"
+type Topic = ReferenceDoc & { group: TopicGroup; tokens: readonly string[] }
+
+const topicKinds: Record<TopicGroup, string> = {
+  Steps: "Proof step", Clauses: "Clause", Methods: "Method", Notation: "Notation", Types: "Type or proposition",
+}
+
+function topic(group: TopicGroup, title: string, summary: string, syntax: string, example: string, label: string, tokens = [title], notes?: string[]): Topic {
+  return { id: "reference/" + encodeURIComponent(title), title, group, kind: topicKinds[group], summary, syntax, tokens, examples: [{ code: example, label }], notes }
+}
+
+export const referenceTopics = [
+  topic("Steps", "From", "Cite a hypothesis, completed subgoal, or earlier declaration as the basis for a step.", "From [reference], …", "From [H1], we have 2x + 3 = 4.\nFrom [H1], algebraically.", "First restate the hypothesis. Then use it to close an algebraic goal."),
+  topic("Steps", "To show", "Open a named subgoal. Indent its proof by two spaces, then dedent to return to the outer goal.", "To show [name]: proposition", "To show [S1]: 2x = 1.\n  From [H1], algebraically.\nFrom [S1], algebraically.", "Prove the intermediate equality before using it.", ["To show"], ["The name is available to later steps after its body ends."]),
+  topic("Steps", "Therefore", "State the exact conclusion of the current goal and give a justification.", "Therefore, method, conclusion.", "Therefore, algebraically, x = 1 / 2.", "If the current goal is x = 1/2, Lean checks both the stated conclusion and the arithmetic."),
+  topic("Steps", "By", "Give a method or a short natural-language justification for the current goal.", "By method.", "By reflexivity.\n\nBy integer arithmetic.", "Two alternative steps for different goals.", ["By"], ["Built-in methods run locally in Lean. For an open-ended justification, select Check proof to enable the local translator if configured."]),
+  topic("Steps", "Use", "Close the current goal with a named fact of the required type.", "Use [reference].", "Use [H1].", "If H1 has type P and the goal is P, this finishes it."),
+  topic("Steps", "Exact", "Close the goal with the exact fact you cite. This is an alias for Use.", "Exact [reference].", "Exact [S1].", "Use a completed subgoal whose statement matches the current goal."),
+  topic("Steps", "Apply", "Use a fact or theorem whose conclusion matches the current goal. Its premises become new goals.", "Apply [reference].", "Apply [H1].\nUse [H2].", "With H1 : P → Q and H2 : P, prove Q by applying the implication."),
+  topic("Steps", "Rewrite", "Replace an occurrence of the left-hand side of an equality with its right-hand side.", "Rewrite [equality].", "Rewrite [H1].", "If H1 : a = b, rewriting the goal a = b substitutes b for a."),
+  topic("Steps", "Unfold", "Expand a definition in the current goal so you can work with its body.", "Unfold [definition].", "Unfold [even].\nWitness 0.\nBy reflexivity.", "Prove that zero is even using the Foundations definition."),
+  topic("Steps", "Introduce", "Name an assumption from an implication or a variable from a universal statement.", "Introduce name.", "Introduce h.\nUse [h].", "Prove P → P by assuming P under the name h."),
+  topic("Steps", "Witness", "Supply a value for an existential goal. The new goal is to prove the required property for that value.", "Witness expression.", "Witness (n + 1).\nBy reflexivity.", "For ∃ k : Nat, k = n + 1, choose n + 1 and prove the resulting equality.", ["Witness"], ["The witness must have the type named in the existential statement."]),
+  topic("Steps", "Split", "Turn a conjunction or an equivalence into separate goals.", "Split.", "Split.\nUse [H1].\nUse [H2].", "For P ∧ Q, prove P first and Q second."),
+  topic("Steps", "Take", "Unpack a conjunction or an existential hypothesis and name its two parts.", "Take [reference] apart as first, second.", "Take [H1] apart as hP, hQ.\nUse [hQ].", "From H1 : P ∧ Q, recover the proof of Q.", ["Take"], ["For an existential hypothesis, the first name is the witness and the second is the proof of its property."]),
+  topic("Steps", "Left", "Choose the first alternative of a disjunction.", "Left.", "Left.\nUse [H1].", "For P ∨ Q, reduce the goal to P."),
+  topic("Steps", "Right", "Choose the second alternative of a disjunction.", "Right.", "Right.\nUse [H2].", "For P ∨ Q, reduce the goal to Q."),
+  topic("Clauses", "we have", "Restate a single cited fact as a mathematical expression. Lean checks that the expression has the type of that fact.", "From [reference], we have expression.", "From [H1], we have that x = 2.", "Confirm what H1 says before reasoning from it.", ["we have", "we have that"]),
+  topic("Clauses", "apart as", "Separate the name of the fact used by Take from the two names introduced by the step.", "Take [reference] apart as first, second.", "Take [H1] apart as k, hK.", "For H1 : ∃ k : Int, n = 2 * k, name the witness k and the equality hK."),
+  topic("Methods", "algebraically", "Use Lean’s arithmetic reasoning to close a goal, optionally restricting the local facts by citing them with From.", "From [reference], algebraically.", "From [H1], algebraically.", "For H1 : 2 * x = 4 over the rationals, prove x = 2.", ["algebraically", "arithmetically", "arithmetic", "algebra"]),
+  topic("Methods", "integer arithmetic", "Use Lean’s arithmetic solver for linear goals over natural numbers and integers.", "By integer arithmetic.", "By integer arithmetic.", "For m ≤ n over natural numbers, prove m < n + 1."),
+  topic("Methods", "reflexivity", "Close an equality whose two sides are identical after Lean reduces their definitions.", "By reflexivity.", "By reflexivity.", "For the goal x = x, no hypothesis is needed.", ["reflexivity", "reflexively"]),
+  topic("Methods", "assumption", "Close the goal using a matching fact from the local proof context.", "By assumption.", "By assumption.", "If some hypothesis already proves P, this closes a goal of P."),
+  topic("Methods", "simplification", "Simplify the goal and hypotheses using Lean’s rewrite rules. The step may close the goal or leave a simpler one.", "By simplification.", "By simplification.", "For n : Nat, simplify n + 0 = n."),
+  topic("Methods", "square nonnegativity", "Close a goal stating that an integer square is nonnegative.", "By square nonnegativity.", "By square nonnegativity.", "Prove 0 ≤ n ^ 2 for n : Int."),
+  topic("Methods", "decide", "Use a decision procedure to check a closed, computable proposition.", "By decide.", "By decide.", "Lean can compute the truth of 2 + 3 = (5 : Nat)."),
+  topic("Notation", "[reference]", "Square brackets cite a declaration from the proof or the current deck by identifier.", "[identifier]", "From [H1], algebraically.\nApply [natural_add_zero].", "A local hypothesis and a prior deck theorem can both be cited by name.", ["[", "]"], ["The scope of a local declaration and the order of deck entries determine where it can be cited."]),
+  topic("Notation", "=", "Equality compares two expressions of the same type.", "left = right", "Therefore, reflexivity, x = x.", "Conclude an equality using reflexivity.", ["="]),
+  topic("Notation", "≠", "Inequality states that two expressions are different.", "left ≠ right", "To show [S1]: a ≠ b", "Open a subgoal that asks for a proof of inequality.", ["≠", "!="]),
+  topic("Notation", "< ≤ > ≥", "Ordering compares values of an ordered type. The non-strict operators allow equality.", "a < b, a ≤ b, a > b, a ≥ b", "To show [S1]: n < n + 1\n  By integer arithmetic.", "Prove a strict bound for n : Nat.", ["<", "≤", ">", "≥", "<=", ">="]),
+  topic("Notation", "+ −", "Addition combines two values. Minus can subtract a value or negate one.", "a + b, a - b, -a", "To show [S1]: t + 3 = 4", "Use arithmetic notation in a subgoal.", ["+", "-", "−"]),
+  topic("Notation", "× ÷ ^", "Use * for scalar multiplication, / for division, and ^ for powers. Lean interprets division from the types of its operands.", "a * b, a / b, a ^ n", "Witness (n ^ 2).\n\nFrom [H1], therefore, algebraically, x = 1 / 2.", "A square witness and a rational conclusion.", ["*", "/", "^", "×", "÷"], ["A coefficient such as 2x can stand for 2 * x. Use explicit * when writing a product of two variables."]),
+  topic("Notation", "→", "An implication A → B says that a proof of A gives a proof of B. In a type it can also denote a function.", "A → B or A -> B", "Introduce h.\nUse [h].", "For P → P, assume P and use it.", ["→", "->", "⇒", "⟹"], ["Use → or -> in a formal goal. The heavier arrows commonly appear in displayed deck statements."]),
+  topic("Notation", "∧", "A conjunction holds when both propositions hold.", "P ∧ Q", "Split.\nUse [H1].\nUse [H2].", "Prove each side of P ∧ Q.", ["∧"]),
+  topic("Notation", "∨", "A disjunction holds when at least one proposition holds.", "P ∨ Q", "Right.\nUse [H1].", "For P ∨ Q with H1 : Q, choose the right side.", ["∨"]),
+  topic("Notation", "¬", "Negation says that assuming a proposition leads to False.", "¬ P", "Introduce h.\nApply [H1].\nUse [h].", "To prove ¬ P from H1 : P → False, assume P and derive False.", ["¬"]),
+  topic("Notation", "↔", "An equivalence says that each proposition implies the other.", "P ↔ Q", "Split.\nIntroduce h.", "Split the two implications, then introduce the first assumption.", ["↔"]),
+  topic("Notation", "∃", "An existential statement asserts that some value has a given property.", "∃ name : Type, property", "Witness 0.\nBy reflexivity.", "For ∃ k : Int, k = 0, choose zero.", ["∃"]),
+  topic("Notation", "∀", "A universal statement asserts a property for every value of the indicated type.", "∀ name : Type, property", "Introduce n.\nBy reflexivity.", "Prove ∀ n : Nat, n = n by taking an arbitrary n.", ["∀"]),
+  topic("Notation", "∈ ∉", "Membership says that an element belongs to a collection. Nonmembership says it does not.", "a ∈ S or a ∉ S", "To show [S1]: a ∈ S", "Open a membership goal using the collection type in your deck.", ["∈", "∉"]),
+  topic("Notation", "∪ ∩ ∅", "Union and intersection combine collections. The empty collection contains no elements.", "A ∪ B, A ∩ B, ∅", "To show [S1]: x ∈ A ∩ B", "Ask for membership in an intersection when the deck supplies the required types.", ["∪", "∩", "∅"]),
+  topic("Notation", "⊆ ⊂", "A subset is contained in another collection. A proper subset also excludes equality.", "A ⊆ B or A ⊂ B", "To show [S1]: A ⊆ B", "Start a subset proof for compatible collections.", ["⊆", "⊂"]),
+  topic("Notation", "∣", "Divisibility says that the right-hand value is a multiple of the left-hand one.", "a ∣ b", "To show [S1]: (3 : Int) ∣ 6", "State an integer divisibility goal.", ["∣"]),
+  topic("Notation", "∘", "Function composition applies the right-hand function first, then the left-hand function.", "f ∘ g", "To show [S1]: (f ∘ g) x = f (g x)\n  By reflexivity.", "Unfold composition for compatible functions.", ["∘"]),
+  topic("Notation", "↦", "This arrow separates a function parameter from its body in Lean function notation.", "fun x ↦ expression", "To show [S1]: (fun x : Nat ↦ x) 0 = 0\n  By reflexivity.", "Apply the identity function to zero.", ["↦", "=>"]),
+  topic("Notation", "Grouping", "Parentheses group an expression and can make the order of operations explicit.", "(expression)", "Witness (n + 1).", "Keep the arithmetic expression together as the witness.", ["(", ")"]),
+  topic("Notation", "Separators", "A colon introduces a subgoal statement or a type. Commas separate clauses or names. A period ends a proof step.", "To show [name]: proposition", "Take [H1] apart as hP, hQ.\nTherefore, reflexivity, x = x.", "Separate two names or mark the boundaries of a justification.", [":", ",", "."]),
+  topic("Notation", "--", "A line beginning with -- is a comment. It has no effect on the proof.", "-- comment", "-- Isolate the variable before dividing.", "Leave a note beside a difficult step."),
+  topic("Notation", "Numerals", "Numeric literals such as 0 and 1 take their type from the surrounding expression. Add a type when it would otherwise be ambiguous.", "(number : Type)", "To show [S1]: (1 : Rat) / 2 = 1 / 2\n  By reflexivity.", "Use a type annotation to keep division rational.", []),
+  topic("Types", "Nat", "Natural numbers are 0, 1, 2, and so on.", "n : Nat", "To show [S1]: (0 : Nat) ≤ 3\n  By decide.", "Check a closed natural-number inequality.", ["Nat", "ℕ"]),
+  topic("Types", "Int", "Integers include negative numbers, zero, and positive numbers.", "z : Int", "To show [S1]: (-2 : Int) + 2 = 0\n  By decide.", "Check an integer equality.", ["Int", "ℤ"]),
+  topic("Types", "Rat", "Rational numbers can represent exact fractions.", "x : Rat", "To show [S1]: (1 : Rat) / 2 + 1 / 2 = 1\n  By arithmetic.", "Prove an equality between fractions.", ["Rat", "ℚ"]),
+  topic("Types", "Prop", "Prop is the type of statements that can be proved.", "P : Prop", "Introduce h.\nUse [h].", "Given P : Prop, prove P → P."),
+  topic("Types", "True / False", "True has a proof without assumptions. False has no proof without a contradiction.", "True or False", "By decide.", "Close the goal True.", ["True", "False", "⊤", "⊥"]),
+] as const
+
+export const referenceGroups = ["Steps", "Clauses", "Methods", "Notation", "Types"] as const
+
+const byToken = new Map(referenceTopics.flatMap((doc) => doc.tokens.map((token) => [token.toLowerCase(), doc] as const)))
+const escapePattern = (text: string) => text.replace(/[.*+?^\x24{}()|[\]\\]/g, "\\$&")
+const names = (groups: TopicGroup[]) => referenceTopics.filter((doc) => groups.includes(doc.group))
+  .flatMap((doc) => doc.tokens).sort((a, b) => b.length - a.length).map(escapePattern).join("|")
+export const keywordPattern = new RegExp("^(?:" + names(["Steps", "Clauses"]) + ")\\b", "i")
+export const methodPattern = new RegExp("^(?:" + names(["Methods"]) + ")\\b", "i")
+export const keywordOptions = referenceTopics.filter((doc) => doc.group === "Steps")
+export const methodOptions = referenceTopics.filter((doc) => doc.group === "Methods")
+export const bracketReference = referenceTopics.find((doc) => doc.title === "[reference]")!
+
+const expressionToken = new RegExp(
+  "\\[[A-Za-z][A-Za-z0-9_]*\\]|\\b(?:" + names(["Steps", "Clauses", "Methods"]) + ")\\b|"
+  + "[\\p{L}_][\\p{L}\\p{N}_']*|\\d+(?:/\\d+)?|½|"
+  + referenceTopics.filter((doc) => doc.group === "Notation").flatMap((doc) => doc.tokens)
+      .sort((a, b) => b.length - a.length).map(escapePattern).join("|"),
+  "giu",
+)
+
+export function referenceTokenAt(line: string, offset: number, side: -1 | 1) {
+  if (line.trimStart().startsWith("--")) {
+    const start = line.indexOf("--")
+    return offset >= start && offset < start + 2 ? { start, end: start + 2, text: "--", topic: byToken.get("--") } : undefined
+  }
+  for (const match of line.matchAll(expressionToken)) {
+    const start = match.index
+    const text = match[0]
+    const end = start + text.length
+    if (offset < start || offset > end || (offset === start && side < 0) || (offset === end && side > 0)) continue
+    const topic = byToken.get(text.toLowerCase()) ?? (/^\d|^½/.test(text) ? referenceTopics.find((doc) => doc.title === "Numerals") : undefined)
+    return { start, end, text, topic }
+  }
+}
+
+export function referenceSearch(doc: ReferenceDoc) {
+  return [doc.title, doc.syntax, doc.kind, doc.summary].filter(Boolean).join(" ").toLowerCase()
+}

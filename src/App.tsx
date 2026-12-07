@@ -2,17 +2,22 @@ import { useEffect, useMemo, useRef, useState, type ChangeEvent } from "react"
 import { isTauri, invoke } from "@tauri-apps/api/core"
 import { open } from "@tauri-apps/plugin-dialog"
 import {
-  ArrowDown, ArrowLeft, ArrowRight, BookOpen, Braces, Check, CircleCheck, ChevronDown, ChevronRight, CircleAlert, CircleHelp,
-  FileCode2, FolderOpen, Layers3, ListTree, Moon, PanelLeft, PanelRight, Play, Search, Settings2, Sparkles, Sun, Target, X,
+  ArrowDown, ArrowRight, BookOpen, Braces, Check, CircleCheck, ChevronDown, ChevronRight, CircleAlert, CircleHelp,
+  FolderOpen, Layers3, ListTree, Moon, PanelLeft, Play, Search, Settings2, Sparkles, Sun, Target, X,
 } from "lucide-react"
 import { checkProof, openDeckSource, previousFoundationsKey, starterDeck, stored, suggestProofLine, type CheckResult, type Deck, type Entry, type Proofs } from "./deck"
 import { MathFormula } from "./components/MathFormula"
 import ProofEditor, { type EditorApi } from "./components/ProofEditor"
-import { Problems, ProofView, previewSubgoals, subgoalPath } from "./components/ProofPanels"
-import { Button, CommandDialog, CommandGroup, CommandItem } from "./components/ui/workspace"
+import { Problems, ProofView } from "./components/ProofPanels"
+import { inspectProof, previewSubgoals, subgoalPath } from "./proofState"
+import { bindingReference, entryReference, unknownReference } from "./proofSymbols"
+import { referenceGroups, referenceTopics, type ReferenceDoc } from "./proofReference"
+import { DocumentationPages, WorkbenchTabs } from "./components/DocumentationTabs"
+import { ReferenceArticle } from "./components/ReferenceDoc"
+import { Button, CommandDialog, CommandGroup, CommandItem, Tabs } from "./components/ui/workspace"
 
 type Theme = "Graphite" | "Midnight" | "Paper"
-type Palette = "commands" | "symbols" | "themes" | "language" | null
+type Palette = "commands" | "symbols" | "themes" | "language" | "docs" | null
 type Session = { proofs: Proofs; verified: string[]; active?: string }
 
 const blankSession: Session = { proofs: {}, verified: [] }
@@ -61,6 +66,8 @@ function App() {
   const [session, setSession] = useState(() => getSession(deck))
   const [theme, setTheme] = useState<Theme>(() => stored("prooflab.theme", "Graphite"))
   const [palette, setPalette] = useState<Palette>(null)
+  const [openDocs, setOpenDocs] = useState<ReferenceDoc[]>([])
+  const [activeTab, setActiveTab] = useState("proof")
   const [navigatorOpen, setNavigatorOpen] = useState(() => window.innerWidth >= 1000)
   const [viewerOpen, setViewerOpen] = useState(() => window.innerWidth >= 1000)
   const [problemsOpen, setProblemsOpen] = useState(true)
@@ -107,6 +114,40 @@ function App() {
     }
   }, [deck, entry, source])
 
+  useEffect(() => {
+    if (activeTab === "proof") editor.current?.measure()
+  }, [activeTab])
+
+  function openDoc(doc: ReferenceDoc) {
+    setOpenDocs((current) => current.some((item) => item.id === doc.id)
+      ? current.map((item) => item.id === doc.id ? doc : item)
+      : [...current, doc])
+    setActiveTab(doc.id)
+    setPalette(null)
+  }
+
+  function closeDoc(id: string) {
+    if (activeTab === id) {
+      const prior = openDocs[openDocs.findIndex((doc) => doc.id === id) - 1]
+      setActiveTab(prior?.id ?? "proof")
+    }
+    setOpenDocs((current) => current.filter((doc) => doc.id !== id))
+  }
+
+  function resolveReference(token: string, line: number) {
+    const bracketed = token.startsWith("[") && token.endsWith("]")
+    const name = bracketed ? token.slice(1, -1) : token
+    const snapshot = inspectProof(entry, source, subgoals, result, line, 1)
+    const context = snapshot.goals[0]?.context ?? snapshot.declared
+    const binding = context.find((binder) => binder.id === name)
+    if (binding) return bindingReference(deck.key, entry, binding, subgoals)
+    const subgoal = subgoals.findLast((goal) => goal.label === name && goal.line <= line)
+    if (subgoal) return bindingReference(deck.key, entry, { id: name, type: subgoal.target }, subgoals)
+    const declaration = deck.entries.find((item) => item.id === name || "prooflab_" + item.id === name)
+    if (declaration) return entryReference(deck, declaration, entry, session.verified)
+    return bracketed ? unknownReference(name) : undefined
+  }
+
   function executeCheck(useModel: boolean) {
     window.clearTimeout(scheduledCheck.current)
     const job = ++latestJob.current
@@ -140,6 +181,7 @@ function App() {
   }
 
   function select(item: Entry) {
+    setActiveTab("proof")
     setPalette(null)
     if (item.id === entry.id) return
     latestJob.current++
@@ -169,6 +211,7 @@ function App() {
       const saved = getSession(opened)
       latestJob.current++
       setDeck(opened)
+      setActiveTab("proof")
       setSession({ ...saved, active: saved.active ?? opened.entries[0].id })
       setCollapsed([])
       setResult(null)
@@ -213,7 +256,13 @@ function App() {
     else setNotice("")
   }
 
-  function reveal(line: number) { editor.current?.jump(line) }
+  function reveal(line: number) {
+    if (activeTab === "proof") editor.current?.jump(line)
+    else {
+      setActiveTab("proof")
+      window.requestAnimationFrame(() => editor.current?.jump(line))
+    }
+  }
 
   useEffect(() => {
     const handle = (event: KeyboardEvent) => {
@@ -257,9 +306,9 @@ function App() {
       <nav className="activity" aria-label="Workspace tools">
         <Button aria-label="Toggle symbol navigator" title="Symbol navigator" aria-pressed={navigatorOpen} className={navigatorOpen ? "active" : ""} onClick={() => setNavigatorOpen(!navigatorOpen)}><ListTree size={21} /></Button>
         <Button aria-label="Find a symbol" title="Find a symbol" onClick={() => setPalette("symbols")}><Search size={20} /></Button>
-        <Button aria-label="Toggle proof viewer" title="Lean Infoview" aria-pressed={viewerOpen} onClick={() => setViewerOpen(!viewerOpen)}><Layers3 size={20} /></Button>
+        <Button aria-label="Toggle proof viewer" title="Proof inspector" aria-pressed={viewerOpen} onClick={() => setViewerOpen(!viewerOpen)}><Layers3 size={20} /></Button>
         <div className="activity-spacer" />
-        <Button aria-label="ProofScript reference" title="ProofScript reference" onClick={() => setPalette("language")}><CircleHelp size={20} /></Button>
+        <Button aria-label="ProofScript reference" title="ProofScript reference" onClick={() => setPalette("docs")}><CircleHelp size={20} /></Button>
         <Button aria-label="Appearance and settings" title="Appearance and settings" onClick={() => setPalette("themes")}><Settings2 size={20} /></Button>
       </nav>
 
@@ -294,50 +343,49 @@ function App() {
       </aside>}
 
       <main className="main-pane">
-        <div className="entry-tabs">
-          <div className="entry-tab active"><FileCode2 size={15} /><span>{entry.id.replaceAll("_", "-")}{isDefinition ? "" : ".proof"}</span>{complete && <Check size={13} className="done-text" />}</div>
-          <div className="entry-tools">
-            <Button className="icon-button" title="Previous entry" aria-label="Previous entry" disabled={!previous} onClick={() => previous && select(previous)}><ArrowLeft size={15} /></Button>
-            <Button className="icon-button" title="Next proposition" aria-label="Next proposition" disabled={!next} onClick={() => next && select(next)}><ArrowRight size={15} /></Button>
-            {!viewerOpen && <Button className="show-viewer" title="Show proof viewer" aria-label="Show proof viewer" onClick={() => setViewerOpen(true)}><PanelRight size={15} /> Goals</Button>}
-          </div>
-        </div>
-        {!!notice && <div className="notice" role="alert"><CircleAlert size={16} /><span>{notice}</span><Button className="icon-button" aria-label="Dismiss notification" onClick={() => setNotice("")}><X size={14} /></Button></div>}
-        <section className="goal-stack" aria-label="Proposition and active subgoals">
-          <div className="proposition">
-            <div className="breadcrumb"><span>{deck.title}</span>{entry.section !== deck.title && <><ChevronRight size={13} /><span>{entry.section}</span></>}<ChevronRight size={13} /><span>{isDefinition ? "Definition" : entry.kind === "proposition" ? "Proposition" : "Theorem"}</span></div>
-            <div className="proposition-heading">
-              <h1>{entry.title}</h1>
-              <div className="proposition-status">
-                {entry.worked && <span className="worked-example"><BookOpen size={13} /> Worked example</span>}
-                <span className={complete ? "proof-complete" : "sr-only"} role="status">
-                  {complete && <><CircleCheck size={15} /> Proof complete</>}
-                </span>
+        <Tabs value={activeTab} onValueChange={setActiveTab} className="workbench-tabs" activationMode="manual">
+          <WorkbenchTabs {...{ entry, complete, previous, next, viewerOpen, select, activeTab, closeDoc }}
+            tabs={openDocs} showViewer={() => setViewerOpen(true)} />
+          {!!notice && <div className="notice" role="alert"><CircleAlert size={16} /><span>{notice}</span><Button className="icon-button" aria-label="Dismiss notification" onClick={() => setNotice("")}><X size={14} /></Button></div>}
+          <DocumentationPages tabs={openDocs} activeTab={activeTab} select={select}
+            resolveEntry={(doc) => doc.deckKey === deck.key ? deck.entries.find((item) => item.id === doc.entryId) : undefined}>
+            <section className="goal-stack" aria-label="Proposition and active subgoals">
+              <div className="proposition">
+                <div className="breadcrumb"><span>{deck.title}</span>{entry.section !== deck.title && <><ChevronRight size={13} /><span>{entry.section}</span></>}<ChevronRight size={13} /><span>{isDefinition ? "Definition" : entry.kind === "proposition" ? "Proposition" : "Theorem"}</span></div>
+                <div className="proposition-heading">
+                  <h1>{entry.title}</h1>
+                  <div className="proposition-status">
+                    {entry.worked && <span className="worked-example"><BookOpen size={13} /> Worked example</span>}
+                    <span className={complete ? "proof-complete" : "sr-only"} role="status">
+                      {complete && <><CircleCheck size={15} /> Proof complete</>}
+                    </span>
+                  </div>
+                </div>
+                <div className="formal-statement"><MathFormula text={entry.statement} latex={entry.latex} display /></div>
+                {entry.description && <p>{entry.description}</p>}
               </div>
-            </div>
-            <div className="formal-statement"><MathFormula text={entry.statement} latex={entry.latex} display /></div>
-            {entry.description && <p>{entry.description}</p>}
-          </div>
-          {!!activeSubgoals.length && <div className="subgoal-stack">
-            {activeSubgoals.map((goal) => <button className="subgoal-row" style={{ paddingLeft: 20 + (goal.depth - 1) * 16 }} key={goal.line} onClick={() => reveal(goal.line)}>
-              <span className="subgoal-arrow">↳</span><span className="subgoal-name">Subgoal</span><code>{goal.label}</code><strong><MathFormula text={goal.target} /></strong><ChevronDown size={13} className="subgoal-chevron" />
-            </button>)}
-          </div>}
-        </section>
-        {isDefinition ? <section className="definition-body"><div className="editor-heading"><Braces size={14} /> Definition</div><pre>{result?.lean?.split("\n").find((line) => line.startsWith(`def prooflab_${entry.id} `)) ?? `def prooflab_${entry.id} ${entry.signature} := ${entry.value}`}</pre></section>
-          : <section className="editor-pane">
-            <div className="editor-heading"><span><Braces size={14} /> ProofScript</span><Button onClick={() => setPalette("language")} title="ProofScript syntax"><CircleHelp size={13} /><span>Syntax</span></Button></div>
-            <ProofEditor key={`${deck.key}:${entry.id}`} text={source} references={references} diagnostics={diagnostics}
-              initialLine={entry.id === sampleId && deck.key === starterDeck.key && source === entry.proof ? 6 : 1}
-              onEdit={edit} onCursor={(line, column) => setCursor({ line, column })} onInspect={(line, column) => setInspected({ line, column })}
-              suggest={(earlier, indent, following) => suggestProofLine(deck, entry, earlier, session.proofs, indent, following)}
-              onReady={(api) => { editor.current = api }} />
-            {complete && next && <Button className="next-button" variant="outline" onClick={() => select(next)}><Check size={14} /> Next proposition <ArrowRight size={15} /></Button>}
-          </section>}
-        <Problems diagnostics={diagnostics} checking={checking} open={problemsOpen} onToggle={() => setProblemsOpen(!problemsOpen)} reveal={reveal} />
+              {!!activeSubgoals.length && <div className="subgoal-stack">
+                {activeSubgoals.map((goal) => <button className="subgoal-row" style={{ paddingLeft: 20 + (goal.depth - 1) * 16 }} key={goal.line} onClick={() => reveal(goal.line)}>
+                  <span className="subgoal-arrow">↳</span><span className="subgoal-name">Subgoal</span><code>{goal.label}</code><strong><MathFormula text={goal.target} /></strong><ChevronDown size={13} className="subgoal-chevron" />
+                </button>)}
+              </div>}
+            </section>
+            {isDefinition ? <section className="definition-body"><div className="editor-heading"><Braces size={14} /> Definition</div><pre>{result?.lean?.split("\n").find((line) => line.startsWith(`def prooflab_${entry.id} `)) ?? `def prooflab_${entry.id} ${entry.signature} := ${entry.value}`}</pre></section>
+              : <section className="editor-pane">
+                <div className="editor-heading"><span><Braces size={14} /> ProofScript</span><Button onClick={() => setPalette("docs")} title="ProofScript documentation" className="reference-launch"><CircleHelp size={13} /><span>Reference</span></Button></div>
+                <ProofEditor key={`${deck.key}:${entry.id}`} text={source} references={references} diagnostics={diagnostics}
+                  initialLine={entry.id === sampleId && deck.key === starterDeck.key && source === entry.proof ? 6 : 1}
+                  onEdit={edit} onCursor={(line, column) => setCursor({ line, column })} onInspect={(line, column) => setInspected({ line, column })}
+                  suggest={(earlier, indent, following) => suggestProofLine(deck, entry, earlier, session.proofs, indent, following)}
+                  resolveReference={resolveReference} openDoc={openDoc} onReady={(api) => { editor.current = api }} />
+                {complete && next && <Button className="next-button" variant="outline" onClick={() => select(next)}><Check size={14} /> Next proposition <ArrowRight size={15} /></Button>}
+              </section>}
+            <Problems diagnostics={diagnostics} checking={checking} open={problemsOpen} onToggle={() => setProblemsOpen(!problemsOpen)} reveal={reveal} />
+          </DocumentationPages>
+        </Tabs>
       </main>
 
-      {viewerOpen && <ProofView entry={entry} text={source} line={inspected.line} column={inspected.column} result={result} subgoals={subgoals} checking={checking} reveal={reveal} close={() => setViewerOpen(false)} />}
+      {viewerOpen && <ProofView deck={deck} verified={session.verified} openDoc={openDoc} entry={entry} text={source} line={inspected.line} column={inspected.column} result={result} subgoals={subgoals} checking={checking} reveal={reveal} close={() => setViewerOpen(false)} />}
     </div>
 
     <footer className="statusbar">
@@ -353,14 +401,22 @@ function App() {
     </footer>
 
     <CommandDialog open={palette !== null} onOpenChange={(open) => { if (!open) setPalette(null) }}
-      title={palette === "symbols" ? "Go to symbol" : palette === "themes" ? "Color theme" : palette === "language" ? "ProofScript syntax" : "Command palette"}
-      placeholder={palette === "symbols" ? "Find a definition or proposition…" : palette === "themes" ? "Choose a theme…" : palette === "language" ? "Find a proof step…" : undefined}>
+      title={palette === "symbols" ? "Go to symbol" : palette === "themes" ? "Color theme" : palette === "language" ? "Insert proof step" : palette === "docs" ? "ProofScript documentation" : "Command palette"}
+      placeholder={palette === "symbols" ? "Find a definition or proposition…" : palette === "themes" ? "Choose a theme…" : palette === "language" ? "Find a proof step…" : palette === "docs" ? "Find a keyword or symbol…" : undefined}
+      preview={palette === "docs" ? (id) => {
+        const doc = referenceTopics.find((item) => item.id === id)
+        return doc ? <div className="command-doc-preview" key={doc.id}>
+          <div className="command-preview-body"><ReferenceArticle doc={doc} preview /></div>
+          <div className="command-preview-footer"><Button variant="outline" onClick={() => openDoc(doc)}>Open in tab <ArrowRight size={14} /></Button></div>
+        </div> : <p className="inspector-empty">Choose a topic to preview it.</p>
+      } : undefined}>
       {palette === "commands" && <CommandGroup heading="Workspace">
         <CommandItem onSelect={() => void openDeck()}><FolderOpen size={16} /> Open a TOML deck <kbd>{mod} O</kbd></CommandItem>
         <CommandItem onSelect={() => { setPalette(null); executeCheck(true) }}><Play size={16} /> Check proof <kbd>{mod} ↵</kbd></CommandItem>
         <CommandItem onSelect={() => setPalette("symbols")}><Search size={16} /> Go to symbol <kbd>{mod} P</kbd></CommandItem>
         <CommandItem onSelect={() => setPalette("themes")}><Moon size={16} /> Change color theme</CommandItem>
-        <CommandItem onSelect={() => setPalette("language")}><Braces size={16} /> ProofScript syntax</CommandItem>
+        <CommandItem keywords={["docs", "help", "reference", "keywords"]} onSelect={() => setPalette("docs")}><BookOpen size={16} /> ProofScript documentation</CommandItem>
+        <CommandItem disabled={isDefinition || activeTab !== "proof"} onSelect={() => setPalette("language")}><Braces size={16} /> Insert proof step</CommandItem>
         <CommandItem onSelect={loadStarter}><BookOpen size={16} /> Open Foundations sample deck</CommandItem>
         {next && <CommandItem onSelect={() => select(next)}><ArrowDown size={16} /> Go to next proposition</CommandItem>}
       </CommandGroup>}
@@ -370,6 +426,12 @@ function App() {
       {palette === "themes" && <CommandGroup heading="Color theme">{(["Graphite", "Midnight", "Paper"] as const).map((color) => <CommandItem key={color} onSelect={() => { setTheme(color); setPalette(null) }}>
         {color === "Paper" ? <Sun size={16} /> : <Moon size={16} />} {color} {theme === color && <Check size={14} className="command-trailing" />}
       </CommandItem>)}</CommandGroup>}
+      {palette === "docs" && referenceGroups.map((group) => <CommandGroup key={group} heading={group}>
+        {referenceTopics.filter((doc) => doc.group === group).map((doc) => <CommandItem key={doc.id} value={doc.id}
+          keywords={[doc.title, ...doc.tokens]} onSelect={() => openDoc(doc)}>
+          <BookOpen size={15} /> {doc.title}
+        </CommandItem>)}
+      </CommandGroup>)}
       {palette === "language" && <CommandGroup heading={isDefinition ? "ProofScript" : "Insert proof step"}>
         {[
           ["From a hypothesis", "From [H1], we have "],

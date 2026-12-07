@@ -8,16 +8,16 @@ import { setDiagnostics } from "@codemirror/lint"
 import { tags } from "@lezer/highlight"
 import type { Diagnostic } from "../deck"
 import { inlineCompletion } from "./inlineCompletion"
+import { keywordOptions, keywordPattern, methodOptions, methodPattern, type ReferenceDoc } from "../proofReference"
+import { referenceHover } from "./referenceHover"
 
-const words = ["From", "To show", "Therefore", "By", "Use", "Apply", "Exact", "Rewrite", "Unfold", "Introduce", "Witness", "Split", "Take", "Left", "Right"]
-const techniques = ["algebraically", "reflexivity", "assumption", "arithmetic", "integer arithmetic", "simplification", "square nonnegativity", "decide"]
 const language = StreamLanguage.define({
   token(stream) {
     if (stream.eatSpace()) return null
     if (stream.match(/^--.*/)) return "comment"
     if (stream.match(/^\[[A-Za-z][\w]*\]/)) return "variableName"
-    if (stream.match(/^(?:To show|we have(?: that)?|From|Therefore|By|Use|Apply|Exact|Rewrite|Unfold|Introduce|Witness|Split|Take|apart as|Left|Right)\b/i)) return "keyword"
-    if (stream.match(/^(?:algebraically|arithmetically|arithmetic|reflexivity|reflexively|assumption|simplification|square nonnegativity|decide)\b/i)) return "atom"
+    if (stream.match(keywordPattern)) return "keyword"
+    if (stream.match(methodPattern)) return "atom"
     if (stream.match(/^\d+(?:\/\d+)?|^½/)) return "number"
     if (stream.match(/^[\p{L}_][\p{L}\p{N}_]*/u)) return null
     if (stream.match(/^[=+*/<>∧∨¬∃∀∈↔→≤≥−-]+/)) return "operator"
@@ -35,7 +35,7 @@ const highlight = HighlightStyle.define([
   { tag: tags.operator, class: "syntax-operator" },
 ])
 
-export type EditorApi = { jump: (line: number) => void; insert: (text: string) => void; focus: () => void }
+export type EditorApi = { jump: (line: number) => void; insert: (text: string) => void; measure: () => void }
 
 type Props = {
   text: string
@@ -46,6 +46,8 @@ type Props = {
   onCursor: (line: number, column: number) => void
   onInspect: (line: number, column: number) => void
   suggest: (earlier: string, indent: number, following: string) => Promise<string | null>
+  resolveReference: (name: string, line: number) => ReferenceDoc | undefined
+  openDoc: (doc: ReferenceDoc) => void
   onReady: (api: EditorApi | null) => void
 }
 
@@ -76,6 +78,7 @@ export default function ProofEditor(props: Props) {
           EditorView.lineWrapping, language, syntaxHighlighting(highlight),
           placeholder("Write a proof step…"),
           autocompletion({ override: [complete], activateOnTyping: true }),
+          referenceHover((name, line) => current.current.resolveReference(name, line), (doc) => current.current.openDoc(doc)),
           inlineCompletion((earlier, indent, following) => current.current.suggest(earlier, indent, following)),
           EditorView.updateListener.of((update) => {
             if (update.docChanged) current.current.onEdit(update.state.doc.toString())
@@ -94,11 +97,18 @@ export default function ProofEditor(props: Props) {
           .flatMap((match) => match.slice(1).filter(Boolean))
         return { from: reference.from, options: [...new Set([...current.current.references, ...local])].map((name) => ({ label: `[${name}]`, type: "variable" })) }
       }
-      const word = context.matchBefore(/[A-Za-z]+$/)
-      const prefix = context.state.doc.lineAt(context.pos).text.slice(0, (word?.from ?? context.pos) - context.state.doc.lineAt(context.pos).from)
-      if (!word && !context.explicit) return null
-      const options = prefix.trim() ? techniques : words
-      return { from: word?.from ?? context.pos, options: options.map((label) => ({ label, type: "keyword" })) }
+      const line = context.state.doc.lineAt(context.pos)
+      const text = line.text.slice(0, context.pos - line.from)
+      const method = text.match(/(?:^\s*By\s+|,\s*by\s+|^\s*Therefore,\s*)([A-Za-z ]*)$/i)
+      const step = text.match(/^\s*([A-Za-z]+(?: +[A-Za-z]*)?)?$/)
+      if (!method && !step) return null
+      const typed = method?.[1] ?? step?.[1] ?? ""
+      if (!typed && !context.explicit) return null
+      const docs = method ? methodOptions : keywordOptions
+      const options = docs.flatMap((doc) => (method ? doc.tokens : [doc.title]).map((label) => ({
+        label, type: "keyword", detail: label === doc.title ? undefined : doc.title,
+      })))
+      return { from: context.pos - typed.length, options }
     }
 
     function reportCursor(editor: EditorView) {
@@ -157,7 +167,7 @@ export default function ProofEditor(props: Props) {
         view.dispatch({ changes: { from, to, insert: text }, selection: { anchor: from + text.length }, scrollIntoView: true })
         view.focus()
       },
-      focus: () => view.focus(),
+      measure: () => view.requestMeasure(),
     })
     return () => {
       window.cancelAnimationFrame(releaseFrame)

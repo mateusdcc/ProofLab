@@ -3,7 +3,7 @@ import { useEffect, useRef } from "react"
 const symbols: Record<string, string> = {
   "∣": "\\mid", "∤": "\\nmid", "∃": "\\exists", "∀": "\\forall",
   "∧": "\\land", "∨": "\\lor", "¬": "\\neg", "↔": "\\leftrightarrow", "→": "\\to",
-  "⇒": "\\Rightarrow", "⟹": "\\Longrightarrow", "⊢": "\\vdash",
+  "⇒": "\\Rightarrow", "⟹": "\\Longrightarrow", "⊢": "\\vdash", "=>": "\\mapsto",
   "≤": "\\le", "≥": "\\ge", "≠": "\\ne", "∈": "\\in", "∉": "\\notin",
   "∪": "\\cup", "∩": "\\cap", "⊆": "\\subseteq", "⊂": "\\subset",
   "∅": "\\varnothing", "×": "\\times", "÷": "\\div", "*": "\\cdot", "−": "-",
@@ -13,14 +13,14 @@ const symbols: Record<string, string> = {
 }
 
 function approximateTeX(text: string) {
-  return text.replace(/\^\s*\d+|\b\d+\s*\/\s*\d+\b|[\p{L}][\p{L}\p{N}_']*|[^\p{L}]/gu, (token) => {
+  return text.replace(/=>|\^\s*\d+|\b\d+\s*\/\s*\d+\b|[\p{L}][\p{L}\p{N}_']*(?:\.[\p{L}][\p{L}\p{N}_']*)*|[^\p{L}]/gu, (token) => {
     if (Object.hasOwn(symbols, token)) return `${symbols[token]} `
     if (token.startsWith("^") && token.length > 1) return "^{" + token.slice(1).trim() + "}"
     if (/^\d/.test(token) && token.includes("/")) {
       const [numerator, denominator] = token.split("/").map((part) => part.trim())
       return `\\frac{${numerator}}{${denominator}}`
     }
-    if (/^[A-Za-z][A-Za-z0-9_]+$/.test(token)) {
+    if (/^[A-Za-z][A-Za-z0-9_']*(?:\.[A-Za-z][A-Za-z0-9_']*)+$|^[A-Za-z][A-Za-z0-9_]+$/.test(token)) {
       const identifier = token.replaceAll("_", "\\_")
       return `\\operatorname{${identifier.replace(/^prooflab\\\\_/, "")}}`
     }

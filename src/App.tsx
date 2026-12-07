@@ -14,9 +14,10 @@ import { bindingReference, entryReference, unknownReference } from "./proofSymbo
 import { referenceGroups, referenceTopics, type ReferenceDoc } from "./proofReference"
 import { DocumentationPages, WorkbenchTabs } from "./components/DocumentationTabs"
 import { ReferenceArticle } from "./components/ReferenceDoc"
+import { Appearance } from "./components/Appearance"
+import { layoutFields, readTheme, resolvedLayout, themeNames, themeLayouts, type Theme, type ThemeLayout } from "./themes"
 import { Button, CommandDialog, CommandGroup, CommandItem, Tabs } from "./components/ui/workspace"
 
-type Theme = "Graphite" | "Midnight" | "Paper"
 type Palette = "commands" | "symbols" | "themes" | "language" | "docs" | null
 type Session = { proofs: Proofs; verified: string[]; active?: string }
 type GoalTrace = { source: string; result: CheckResult; previous?: ReturnType<typeof inspectProof> }
@@ -100,7 +101,9 @@ function ProofGuide({ text }: { text: string }) {
 function App() {
   const [deck, setDeck] = useState(initialDeck)
   const [session, setSession] = useState(() => getSession(deck))
-  const [theme, setTheme] = useState<Theme>(() => stored("prooflab.theme", "Graphite"))
+  const [theme, setTheme] = useState(() => readTheme(stored("prooflab.theme", "Graphite")))
+  const [themeOverrides, setThemeOverrides] = useState<Partial<Record<Theme, ThemeLayout>>>(() => stored("prooflab.theme-layouts", {}) ?? {})
+  const [appearanceOpen, setAppearanceOpen] = useState(false)
   const [palette, setPalette] = useState<Palette>(null)
   const [openDocs, setOpenDocs] = useState<ReferenceDoc[]>([])
   const [activeTab, setActiveTab] = useState("proof")
@@ -119,6 +122,9 @@ function App() {
   const [result, setResult] = useState<CheckResult | null>(null)
   const [goalTrace, setGoalTrace] = useState<GoalTrace | null>(null)
   const editor = useRef<EditorApi | null>(null)
+  const navigatorList = useRef<HTMLDivElement>(null)
+  const commandLauncher = useRef<HTMLButtonElement>(null)
+  const appearanceReturn = useRef<HTMLElement | null>(null)
   const fileInput = useRef<HTMLInputElement>(null)
   const saveError = useLocalSave(`prooflab.session.${deck.key}`, session)
   const scheduledCheck = useRef<number | undefined>(undefined)
@@ -147,11 +153,19 @@ function App() {
   const exercises = deck.entries.filter((item) => item.kind !== "definition" && !item.worked)
   const propositionCount = exercises.length
   const completedExercises = exercises.filter((item) => session.verified.includes(item.id)).length
+  const themeLayout = useMemo(() => resolvedLayout(theme, themeOverrides[theme]), [theme, themeOverrides])
 
   useEffect(() => {
-    document.documentElement.dataset.theme = theme.toLowerCase()
+    const root = document.documentElement
+    root.dataset.theme = theme.toLowerCase()
+    for (const field of layoutFields) root.style.setProperty(field.css, `${themeLayout[field.id]}px`)
+    editor.current?.measure()
     try { localStorage.setItem("prooflab.theme", JSON.stringify(theme)) } catch { /* Theme is still applied. */ }
-  }, [theme])
+  }, [theme, themeLayout])
+
+  useEffect(() => {
+    try { localStorage.setItem("prooflab.theme-layouts", JSON.stringify(themeOverrides)) } catch { /* Layout is still applied. */ }
+  }, [themeOverrides])
 
   useEffect(() => {
     const cached = inspectorCache.current.get(cacheKey)
@@ -169,6 +183,21 @@ function App() {
   useEffect(() => {
     if (activeTab === "proof") editor.current?.measure()
   }, [activeTab])
+
+  useEffect(() => {
+    if (navigatorOpen) {
+      navigatorList.current?.querySelector('[aria-current="page"]')?.scrollIntoView({ block: "nearest" })
+    }
+  }, [deck, entry, navigatorOpen])
+
+  useEffect(() => {
+    const compact = window.matchMedia("(max-width: 999px)")
+    const update = (event: MediaQueryListEvent) => {
+      if (event.matches) setNavigatorOpen(false)
+    }
+    compact.addEventListener("change", update)
+    return () => compact.removeEventListener("change", update)
+  }, [])
 
   useEffect(() => {
     if (!viewerOpen || isDefinition || checkedPrefix || !prefix.trim()) return
@@ -376,8 +405,28 @@ function App() {
     }
   }
 
+  function openAppearance(trigger: HTMLElement | null) {
+    appearanceReturn.current = trigger
+    setPalette(null)
+    setAppearanceOpen(true)
+  }
+
+  function showProofViewer() {
+    if (window.innerWidth < 1000) setNavigatorOpen(false)
+    setViewerOpen(true)
+  }
+
+  function toggleNavigator() {
+    if (!navigatorOpen && window.innerWidth < 1000) {
+      rememberInspectorScroll()
+      setViewerOpen(false)
+    }
+    setNavigatorOpen(!navigatorOpen)
+  }
+
   useEffect(() => {
     const handle = (event: KeyboardEvent) => {
+      if (appearanceOpen) return
       if (!(event.metaKey || event.ctrlKey) || event.altKey) return
       const key = event.key.toLowerCase()
       if (key === "k" || key === "p" || key === "o" || key === "enter") {
@@ -404,8 +453,7 @@ function App() {
   return <div className={`app-shell ${native && mac ? "native-mac" : ""}`}>
     <input type="file" className="sr-only" tabIndex={-1} ref={fileInput} accept=".toml" onChange={(event) => void browserFile(event)} />
     <header className="titlebar" data-tauri-drag-region>
-      <div className="brand" data-tauri-drag-region><span className="brand-mark" aria-hidden="true">∴</span><span data-tauri-drag-region>Proof<span className="brand-accent" data-tauri-drag-region>Lab</span></span></div>
-      <Button className="command-launch" aria-label="Search commands…" variant="outline" onClick={() => setPalette("commands")}><Search size={15} /><span>Search commands…</span><kbd>{mod} K</kbd></Button>
+      <Button ref={commandLauncher} className="command-launch" aria-label="Search commands…" variant="outline" onClick={() => setPalette("commands")}><Search size={15} /><span>Search commands…</span><kbd>{mod} K</kbd></Button>
       <div className="title-actions">
         <Button className="top-open" aria-label="Open deck" onClick={() => void openDeck()} title={`Open deck (${mod} O)`}><FolderOpen size={16} /><span>Open deck</span></Button>
         <Button variant="default" className="check-button" title={`Check with Lean (${mod} Enter)`} onClick={() => executeCheck(true)}>
@@ -416,18 +464,21 @@ function App() {
 
     <div className={`workspace ${navigatorOpen ? "with-navigator" : ""} ${viewerOpen ? "with-viewer" : ""}`}>
       <nav className="activity" aria-label="Workspace tools">
-        <Button aria-label="Toggle symbol navigator" title="Symbol navigator" aria-pressed={navigatorOpen} className={navigatorOpen ? "active" : ""} onClick={() => setNavigatorOpen(!navigatorOpen)}><ListTree size={21} /></Button>
+        <Button aria-label="Toggle symbol navigator" title="Symbol navigator" aria-pressed={navigatorOpen} className={navigatorOpen ? "active" : ""} onClick={toggleNavigator}><ListTree size={21} /></Button>
         <Button aria-label="Find a symbol" title="Find a symbol" onClick={() => setPalette("symbols")}><Search size={20} /></Button>
-        <Button aria-label="Toggle proof viewer" title="Proof inspector" aria-pressed={viewerOpen} onClick={() => setViewerOpen(!viewerOpen)}><Layers3 size={20} /></Button>
+        <Button aria-label="Toggle proof viewer" title="Proof inspector" aria-pressed={viewerOpen} onClick={() => {
+          if (viewerOpen) { rememberInspectorScroll(); setViewerOpen(false) }
+          else showProofViewer()
+        }}><Layers3 size={20} /></Button>
         <div className="activity-spacer" />
         <Button aria-label="ProofScript reference" title="ProofScript reference" onClick={() => setPalette("docs")}><CircleHelp size={20} /></Button>
-        <Button aria-label="Appearance and settings" title="Appearance and settings" onClick={() => setPalette("themes")}><Settings2 size={20} /></Button>
+        <Button aria-label="Appearance and settings" title="Appearance and settings" onClick={(event) => openAppearance(event.currentTarget)}><Settings2 size={20} /></Button>
       </nav>
 
       {navigatorOpen && <aside className="navigator" aria-label="Symbol navigator">
         <div className="panel-heading"><span>Navigator</span><Button className="icon-button" title="Find a symbol" aria-label="Search symbols" onClick={() => setPalette("symbols")}><Search size={15} /></Button></div>
         <div className="deck-heading"><div className="deck-icon"><BookOpen size={17} /></div><div><strong>{deck.title}</strong><code>{deck.filename}</code></div></div>
-        <div className="symbol-list">
+        <div className="symbol-list" ref={navigatorList}>
           {groups.map((group, index) => {
             const groupKey = `${index}:${group.name}`
             const expanded = !collapsed.includes(groupKey)
@@ -457,7 +508,7 @@ function App() {
       <main className="main-pane">
         <Tabs value={activeTab} onValueChange={setActiveTab} className="workbench-tabs" activationMode="manual">
           <WorkbenchTabs {...{ entry, complete, previous, next, viewerOpen, select, activeTab, closeDoc }}
-            tabs={openDocs} showViewer={() => setViewerOpen(true)} />
+            tabs={openDocs} showViewer={showProofViewer} />
           {!!notice && <div className="notice" role="alert"><CircleAlert size={16} /><span>{notice}</span><Button className="icon-button" aria-label="Dismiss notification" onClick={() => setNotice("")}><X size={14} /></Button></div>}
           <DocumentationPages tabs={openDocs} activeTab={activeTab} select={select}
             resolveEntry={(doc) => doc.deckKey === deck.key ? deck.entries.find((item) => item.id === doc.entryId) : undefined}>
@@ -509,7 +560,7 @@ function App() {
     </div>
 
     <footer className="statusbar">
-      <div><Button className="icon-button" title="Toggle navigator" aria-label="Toggle navigator" onClick={() => setNavigatorOpen(!navigatorOpen)}><PanelLeft size={13} /></Button>
+      <div><Button className="icon-button" title="Toggle navigator" aria-label="Toggle navigator" onClick={toggleNavigator}><PanelLeft size={13} /></Button>
         <span className="footer-project"><BookOpen size={12} /> {deck.filename}</span>
         <button className="footer-problems" aria-label="Toggle problems" onClick={() => setProblemsOpen(!problemsOpen)}><CircleAlert size={13} /> {diagnostics.length}</button>
       </div>
@@ -519,6 +570,13 @@ function App() {
         <Button className="icon-button" title="Change theme" aria-label="Change theme" onClick={() => setPalette("themes")}>{theme === "Paper" ? <Sun size={13} /> : <Moon size={13} />}</Button>
       </div>
     </footer>
+
+    <Appearance open={appearanceOpen} theme={theme} layout={themeLayout} onOpenChange={setAppearanceOpen} onThemeChange={setTheme}
+      restoreFocus={() => appearanceReturn.current?.focus()}
+      onLayoutChange={(key, value) => setThemeOverrides((current) => ({
+        ...current, [theme]: { ...resolvedLayout(theme, current[theme]), [key]: value },
+      }))}
+      onReset={() => setThemeOverrides((current) => ({ ...current, [theme]: themeLayouts[theme] }))} />
 
     <CommandDialog open={palette !== null} onOpenChange={(open) => { if (!open) setPalette(null) }}
       title={palette === "symbols" ? "Go to symbol" : palette === "themes" ? "Color theme" : palette === "language" ? "Insert proof step" : palette === "docs" ? "ProofScript documentation" : "Command palette"}
@@ -535,6 +593,7 @@ function App() {
         <CommandItem onSelect={() => { setPalette(null); executeCheck(true) }}><Play size={16} /> Check proof <kbd>{mod} ↵</kbd></CommandItem>
         <CommandItem onSelect={() => setPalette("symbols")}><Search size={16} /> Go to symbol <kbd>{mod} P</kbd></CommandItem>
         <CommandItem onSelect={() => setPalette("themes")}><Moon size={16} /> Change color theme</CommandItem>
+        <CommandItem keywords={["spacing", "density", "padding", "corners"]} onSelect={() => openAppearance(commandLauncher.current)}><Settings2 size={16} /> Customize appearance</CommandItem>
         <CommandItem keywords={["docs", "help", "reference", "keywords"]} onSelect={() => setPalette("docs")}><BookOpen size={16} /> ProofScript documentation</CommandItem>
         <CommandItem disabled={isDefinition || activeTab !== "proof"} onSelect={() => setPalette("language")}><Braces size={16} /> Insert proof step</CommandItem>
         <CommandItem keywords={["learn", "tutorial", "academy"]} onSelect={() => loadBundledDeck(naturalNumbersDeck)}><BookOpen size={16} /> Open Natural Numbers deck</CommandItem>
@@ -544,7 +603,7 @@ function App() {
       {palette === "symbols" && <CommandGroup heading={deck.title}>{deck.entries.map((item) => <CommandItem key={item.id} value={`${item.title} ${item.id}`} onSelect={() => select(item)}>
         {item.kind === "definition" ? <Braces size={16} /> : <Target size={16} />} {item.title} <small>{item.section}</small>
       </CommandItem>)}</CommandGroup>}
-      {palette === "themes" && <CommandGroup heading="Color theme">{(["Graphite", "Midnight", "Paper"] as const).map((color) => <CommandItem key={color} onSelect={() => { setTheme(color); setPalette(null) }}>
+      {palette === "themes" && <CommandGroup heading="Color theme">{themeNames.map((color) => <CommandItem key={color} onSelect={() => { setTheme(color); setPalette(null) }}>
         {color === "Paper" ? <Sun size={16} /> : <Moon size={16} />} {color} {theme === color && <Check size={14} className="command-trailing" />}
       </CommandItem>)}</CommandGroup>}
       {palette === "docs" && referenceGroups.map((group) => <CommandGroup key={group} heading={group}>

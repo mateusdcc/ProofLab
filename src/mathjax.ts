@@ -1,0 +1,26 @@
+import { mathjax } from "@mathjax/src/js/mathjax.js"
+import { browserAdaptor } from "@mathjax/src/js/adaptors/browserAdaptor.js"
+import { RegisterHTMLHandler } from "@mathjax/src/js/handlers/html.js"
+import { TeX } from "@mathjax/src/js/input/tex.js"
+import { SVG } from "@mathjax/src/js/output/svg.js"
+import "@mathjax/src/js/input/tex/ams/AmsConfiguration.js"
+
+const fontDirectory = "../node_modules/@mathjax/mathjax-newcm-font/mjs/svg/dynamic"
+const fonts = import.meta.glob("../node_modules/@mathjax/mathjax-newcm-font/mjs/svg/dynamic/*.js")
+mathjax.asyncLoad = (name: string) => {
+  const load = fonts[`${fontDirectory}/${name.split("/").at(-1)}`]
+  return load ? load() : Promise.reject(new Error("Unknown MathJax font range"))
+}
+RegisterHTMLHandler(browserAdaptor())
+const equations = mathjax.document(document, {
+  InputJax: new TeX({ packages: ["base", "ams"] }),
+  OutputJax: new SVG({ fontCache: "none", linebreaks: { inline: false } }),
+})
+
+let pending: Promise<unknown> = Promise.resolve()
+
+export function renderMath(tex: string) {
+  const render = pending.then(() => equations.convertPromise(tex, { display: false }))
+  pending = render.catch(() => {})
+  return render as Promise<HTMLElement>
+}

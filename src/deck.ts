@@ -9,6 +9,8 @@ export type Entry = {
   section: string
   kind: "definition" | "theorem" | "proposition"
   statement: string
+  latex?: string
+  worked?: boolean
   goal?: string
   signature?: string
   value?: string
@@ -59,8 +61,10 @@ export function parseDeck(source: string, filename: string): Deck {
     }
     if (item.section !== undefined && typeof item.section !== "string"
       || item.description !== undefined && typeof item.description !== "string"
-      || item.proof !== undefined && typeof item.proof !== "string") {
-      throw new Error(`${item.id} has an invalid section, description, or proof.`)
+      || item.proof !== undefined && typeof item.proof !== "string"
+      || item.latex !== undefined && typeof item.latex !== "string"
+      || item.worked !== undefined && typeof item.worked !== "boolean") {
+      throw new Error(`${item.id} has invalid entry metadata.`)
     }
     for (const binders of [item.variables, item.hypotheses]) {
       if (binders !== undefined && (!Array.isArray(binders) || binders.some((binder) =>
@@ -75,7 +79,15 @@ export function parseDeck(source: string, filename: string): Deck {
   return { title: data.title, entries, source, filename, key: (hash >>> 0).toString(36) }
 }
 
-export const starterDeck = parseDeck(foundations, "foundations.toml")
+export const previousFoundationsKey = "mb8ux6"
+const bundled = parseDeck(foundations, "foundations.toml")
+export const starterDeck: Deck = { ...bundled, key: "foundations" }
+
+export function openDeckSource(source: string, filename: string) {
+  const parsed = parseDeck(source, filename)
+  return parsed.key === bundled.key || (filename === bundled.filename && parsed.key === previousFoundationsKey)
+    ? starterDeck : parsed
+}
 
 export function stored<T>(key: string, fallback: T): T {
   try {
@@ -86,17 +98,24 @@ export function stored<T>(key: string, fallback: T): T {
   }
 }
 
-export async function checkProof(deck: Deck, entry: Entry, proof: string, proofs: Proofs, useModel: boolean) {
-  const request = { deck: deck.source, active: entry.id, proof, proofs, use_model: useModel }
-  if (isTauri()) return invoke<CheckResult>("check_proof", { request })
-  let response: Response | undefined
+async function kernelRequest<T>(command: string, route: string, request: object): Promise<T> {
+  if (isTauri()) return invoke<T>(command, { request })
+  let response: Response
   try {
-    response = await fetch("/api/check", { method: "POST", body: JSON.stringify(request), headers: { "Content-Type": "application/json" } })
+    response = await fetch(`/api/${route}`, { method: "POST", body: JSON.stringify(request), headers: { "Content-Type": "application/json" } })
   } catch {
     throw new Error("Open the desktop app or run the local development server to check proofs.")
   }
   if (!response.ok) throw new Error(await response.text())
-  return await response.json() as CheckResult
+  return await response.json() as T
+}
+
+export function checkProof(deck: Deck, entry: Entry, proof: string, proofs: Proofs, useModel: boolean) {
+  return kernelRequest<CheckResult>("check_proof", "check", { deck: deck.source, active: entry.id, proof, proofs, use_model: useModel })
+}
+
+export function suggestProofLine(deck: Deck, entry: Entry, proof: string, proofs: Proofs, indent: number, following: string) {
+  return kernelRequest<string | null>("inline_completion", "inline", { deck: deck.source, active: entry.id, proof, proofs, indent, following })
 }
 
 export function readableMath(term: string) {

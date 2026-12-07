@@ -2,10 +2,11 @@ import { useEffect, useMemo, useRef, useState, type ChangeEvent } from "react"
 import { isTauri, invoke } from "@tauri-apps/api/core"
 import { open } from "@tauri-apps/plugin-dialog"
 import {
-  ArrowDown, ArrowLeft, ArrowRight, BookOpen, Braces, Check, ChevronDown, ChevronRight, CircleAlert, CircleHelp,
+  ArrowDown, ArrowLeft, ArrowRight, BookOpen, Braces, Check, CircleCheck, ChevronDown, ChevronRight, CircleAlert, CircleHelp,
   FileCode2, FolderOpen, Layers3, ListTree, Moon, PanelLeft, PanelRight, Play, Search, Settings2, Sparkles, Sun, Target, X,
 } from "lucide-react"
-import { checkProof, parseDeck, readableMath, starterDeck, stored, type CheckResult, type Deck, type Entry, type Proofs } from "./deck"
+import { checkProof, openDeckSource, previousFoundationsKey, starterDeck, stored, suggestProofLine, type CheckResult, type Deck, type Entry, type Proofs } from "./deck"
+import { MathFormula } from "./components/MathFormula"
 import ProofEditor, { type EditorApi } from "./components/ProofEditor"
 import { Problems, ProofView, previewSubgoals, subgoalPath } from "./components/ProofPanels"
 import { Button, CommandDialog, CommandGroup, CommandItem } from "./components/ui/workspace"
@@ -24,14 +25,16 @@ const sampleId = "linear_equation"
 function initialDeck() {
   const saved = stored<{ source: string; filename: string } | null>("prooflab.deck", null)
   try {
-    return saved ? parseDeck(saved.source, saved.filename) : starterDeck
+    return saved ? openDeckSource(saved.source, saved.filename) : starterDeck
   } catch {
     return starterDeck
   }
 }
 
 function getSession(deck: Deck) {
-  return stored<Session>(`prooflab.session.${deck.key}`, blankSession)
+  const current = stored<Session | null>(`prooflab.session.${deck.key}`, null)
+  if (current) return current
+  return deck.key === starterDeck.key ? stored(`prooflab.session.${previousFoundationsKey}`, blankSession) : blankSession
 }
 
 function initialEntry(deck: Deck, session: Session) {
@@ -64,6 +67,7 @@ function App() {
   const [notice, setNotice] = useState("")
   const [collapsed, setCollapsed] = useState<string[]>([])
   const [cursor, setCursor] = useState({ line: 1, column: 1 })
+  const [inspected, setInspected] = useState({ line: 1, column: 1 })
   const [checking, setChecking] = useState(false)
   const [result, setResult] = useState<CheckResult | null>(null)
   const editor = useRef<EditorApi | null>(null)
@@ -80,10 +84,12 @@ function App() {
   const previous = position > 0 ? deck.entries[position - 1] : undefined
   const diagnostics = result?.diagnostics ?? noDiagnostics
   const subgoals = useMemo(() => result?.subgoals ?? previewSubgoals(source), [result, source])
-  const activeSubgoals = subgoalPath(source, subgoals, cursor.line)
+  const activeSubgoals = subgoalPath(source, subgoals, inspected.line)
   const isDefinition = entry.kind === "definition"
   const complete = result?.status === "verified"
-  const propositionCount = deck.entries.filter((item) => item.kind !== "definition").length
+  const exercises = deck.entries.filter((item) => item.kind !== "definition" && !item.worked)
+  const propositionCount = exercises.length
+  const completedExercises = exercises.filter((item) => session.verified.includes(item.id)).length
 
   useEffect(() => {
     document.documentElement.dataset.theme = theme.toLowerCase()
@@ -140,6 +146,7 @@ function App() {
     setNotice("")
     setResult(null)
     setCursor({ line: 1, column: 1 })
+    setInspected({ line: 1, column: 1 })
     setSession((current) => ({ ...current, active: item.id }))
     if (window.innerWidth < 1000) setNavigatorOpen(false)
   }
@@ -158,7 +165,7 @@ function App() {
 
   function importDeck(text: string, filename: string) {
     try {
-      const opened = parseDeck(text, filename)
+      const opened = openDeckSource(text, filename)
       const saved = getSession(opened)
       latestJob.current++
       setDeck(opened)
@@ -270,8 +277,8 @@ function App() {
               {expanded && group.entries.map((item) => {
                 const definition = item.kind === "definition"
                 const active = item.id === entry.id
-                const Icon = definition ? Braces : Target
-                return <button className={`symbol-row ${active ? "selected" : ""}`} key={item.id} aria-current={active ? "page" : undefined} title={item.title} onClick={() => select(item)}>
+                const Icon = definition ? Braces : item.worked ? BookOpen : Target
+                return <button className={`symbol-row ${active ? "selected" : ""}`} key={item.id} aria-current={active ? "page" : undefined} title={item.worked ? `${item.title} (worked example)` : item.title} onClick={() => select(item)}>
                   <Icon size={14} className={definition ? "definition-icon" : "theorem-icon"} /><span>{item.title}</span>
                   {session.verified.includes(item.id) && <Check size={13} className="done-text symbol-state" />}
                   {active && !session.verified.includes(item.id) && <span className="symbol-active-dot" />}
@@ -281,8 +288,8 @@ function App() {
           })}
         </div>
         <div className="deck-progress">
-          <div><span>Deck progress</span><code>{session.verified.length} / {propositionCount}</code></div>
-          <progress max={Math.max(propositionCount, 1)} value={session.verified.length} aria-label="Verified propositions" />
+          <div><span>Deck progress</span><code>{completedExercises} / {propositionCount}</code></div>
+          <progress max={Math.max(propositionCount, 1)} value={completedExercises} aria-label="Verified propositions" />
         </div>
       </aside>}
 
@@ -299,13 +306,21 @@ function App() {
         <section className="goal-stack" aria-label="Proposition and active subgoals">
           <div className="proposition">
             <div className="breadcrumb"><span>{deck.title}</span>{entry.section !== deck.title && <><ChevronRight size={13} /><span>{entry.section}</span></>}<ChevronRight size={13} /><span>{isDefinition ? "Definition" : entry.kind === "proposition" ? "Proposition" : "Theorem"}</span></div>
-            <h1>{entry.title}</h1>
-            <div className="formal-statement">{entry.statement}</div>
+            <div className="proposition-heading">
+              <h1>{entry.title}</h1>
+              <div className="proposition-status">
+                {entry.worked && <span className="worked-example"><BookOpen size={13} /> Worked example</span>}
+                <span className={complete ? "proof-complete" : "sr-only"} role="status">
+                  {complete && <><CircleCheck size={15} /> Proof complete</>}
+                </span>
+              </div>
+            </div>
+            <div className="formal-statement"><MathFormula text={entry.statement} latex={entry.latex} display /></div>
             {entry.description && <p>{entry.description}</p>}
           </div>
           {!!activeSubgoals.length && <div className="subgoal-stack">
             {activeSubgoals.map((goal) => <button className="subgoal-row" style={{ paddingLeft: 20 + (goal.depth - 1) * 16 }} key={goal.line} onClick={() => reveal(goal.line)}>
-              <span className="subgoal-arrow">↳</span><span className="subgoal-name">Subgoal</span><code>{goal.label}</code><strong>{readableMath(goal.target)}</strong><ChevronDown size={13} className="subgoal-chevron" />
+              <span className="subgoal-arrow">↳</span><span className="subgoal-name">Subgoal</span><code>{goal.label}</code><strong><MathFormula text={goal.target} /></strong><ChevronDown size={13} className="subgoal-chevron" />
             </button>)}
           </div>}
         </section>
@@ -314,13 +329,15 @@ function App() {
             <div className="editor-heading"><span><Braces size={14} /> ProofScript</span><Button onClick={() => setPalette("language")} title="ProofScript syntax"><CircleHelp size={13} /><span>Syntax</span></Button></div>
             <ProofEditor key={`${deck.key}:${entry.id}`} text={source} references={references} diagnostics={diagnostics}
               initialLine={entry.id === sampleId && deck.key === starterDeck.key && source === entry.proof ? 6 : 1}
-              onEdit={edit} onCursor={(line, column) => setCursor({ line, column })} onReady={(api) => { editor.current = api }} />
+              onEdit={edit} onCursor={(line, column) => setCursor({ line, column })} onInspect={(line, column) => setInspected({ line, column })}
+              suggest={(earlier, indent, following) => suggestProofLine(deck, entry, earlier, session.proofs, indent, following)}
+              onReady={(api) => { editor.current = api }} />
             {complete && next && <Button className="next-button" variant="outline" onClick={() => select(next)}><Check size={14} /> Next proposition <ArrowRight size={15} /></Button>}
           </section>}
         <Problems diagnostics={diagnostics} checking={checking} open={problemsOpen} onToggle={() => setProblemsOpen(!problemsOpen)} reveal={reveal} />
       </main>
 
-      {viewerOpen && <ProofView entry={entry} text={source} line={cursor.line} result={result} subgoals={subgoals} checking={checking} reveal={reveal} close={() => setViewerOpen(false)} />}
+      {viewerOpen && <ProofView entry={entry} text={source} line={inspected.line} column={inspected.column} result={result} subgoals={subgoals} checking={checking} reveal={reveal} close={() => setViewerOpen(false)} />}
     </div>
 
     <footer className="statusbar">
@@ -361,6 +378,9 @@ function App() {
           ["Use a reference", "Use [H1]."],
           ["Introduce a hypothesis", "Introduce h."],
           ["Split a goal", "Split."],
+          ["Take a hypothesis apart", "Take [H1] apart as hLeft, hRight."],
+          ["Prove the left disjunct", "Left."],
+          ["Prove the right disjunct", "Right."],
           ["Use your own justification", "By "],
         ].map(([label, example]) => <CommandItem key={label} disabled={isDefinition} value={`${label} ${example}`} onSelect={() => {
           setPalette(null)

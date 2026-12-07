@@ -146,8 +146,16 @@ kbd { font-size: 10px; padding: 2px 5px; line-height: 1.15; border: 1px solid va
 .breadcrumb { display: flex; align-items: center; flex-wrap: wrap; gap: 6px; color: var(--muted); font-size: 11px; margin-bottom: 11px; }
 .breadcrumb svg { color: var(--dim); }
 .breadcrumb span:last-child { color: var(--accent); }
-.proposition h1 { margin: 0 0 10px; font-weight: 690; letter-spacing: -.044em; font-size: clamp(19px, 1.7vw, 26px); line-height: 1.16; overflow-wrap: anywhere; }
-.formal-statement { color: var(--text); font: 26px/1.25 var(--math); letter-spacing: .02em; overflow-wrap: anywhere; }
+.proposition-heading { display: flex; justify-content: space-between; align-items: start; gap: 8px 16px; flex-wrap: wrap; margin-bottom: 10px; }
+.proposition h1 { margin: 0; font-weight: 690; letter-spacing: -.044em; font-size: clamp(19px, 1.7vw, 26px); line-height: 1.16; overflow-wrap: anywhere; }
+.formal-statement { color: var(--text); font: 26px/1.25 var(--math); min-height: 1.4em; overflow-x: auto; }
+.math-formula { display: inline-block; max-width: 100%; }
+.math-formula mjx-container { display: inline-block; max-width: 100%; }
+.math-formula svg { max-width: 100%; }
+.proposition-status { display: flex; align-items: center; flex-wrap: wrap; gap: 6px; }
+.proof-complete, .worked-example { display: inline-flex; align-items: center; min-height: 25px; gap: 5px; padding: 2px 7px; border: 1px solid var(--line); border-radius: 5px; font-size: 11px; font-weight: 620; white-space: nowrap; }
+.proof-complete { color: var(--good); background: color-mix(in srgb, var(--good) 10%, var(--bar)); border-color: color-mix(in srgb, var(--good) 32%, var(--line)); }
+.worked-example { color: var(--cyan); background: var(--bar); }
 .proposition p { color: var(--muted); font-size: 12px; margin: 10px 0 0; }
 .subgoal-stack { border-top: 1px solid var(--line); }
 .subgoal-row { background: var(--accent-bg); border: 0; border-left: 2px solid var(--accent); display: flex; align-items: center; width: 100%; padding: 6px 15px; gap: 10px; min-height: 38px; text-align: left; }
@@ -156,7 +164,7 @@ kbd { font-size: 10px; padding: 2px 5px; line-height: 1.15; border: 1px solid va
 .subgoal-arrow, .subgoal-name, .subgoal-chevron { color: var(--accent); }
 .subgoal-name { font-size: 11px; font-weight: 650; }
 .subgoal-row code { border: 1px solid var(--accent-border); padding: 2px 4px; border-radius: 4px; color: var(--accent-light); font-size: 10px; background: var(--frame); }
-.subgoal-row strong { font: 16px/1.25 var(--math); overflow-wrap: anywhere; }
+.subgoal-row strong { font: 17px/1.25 var(--math); min-width: 0; overflow-x: auto; }
 .subgoal-chevron { margin-left: auto; }
 
 .editor-pane, .definition-body { position: relative; flex: 1; min-height: 0; display: flex; flex-direction: column; }
@@ -178,6 +186,11 @@ kbd { font-size: 10px; padding: 2px 5px; line-height: 1.15; border: 1px solid va
 .cm-editor .cm-tooltip { color: var(--text); border: 1px solid var(--line); background: var(--panel); }
 .cm-editor .cm-tooltip-autocomplete ul li[aria-selected] { background: var(--accent-bg); color: var(--text); }
 .cm-editor .cm-placeholder { color: var(--dim); }
+.inline-suggestion { color: var(--muted); opacity: .78; pointer-events: none; user-select: none; }
+.inline-suggestion kbd { margin-left: 7px; font-size: 9px; line-height: 1; }
+.cm-editor:not(.cm-focused) .inline-suggestion,
+.cm-editor:has(.cm-tooltip-autocomplete) .inline-suggestion,
+.cm-content:has(.inline-suggestion) .cm-placeholder { display: none; }
 .syntax-comment { color: var(--muted); font-style: italic; }
 .syntax-reference { color: var(--cyan); }
 .syntax-keyword { color: var(--accent-light); font-weight: 560; }
@@ -234,7 +247,7 @@ kbd { font-size: 10px; padding: 2px 5px; line-height: 1.15; border: 1px solid va
 .target-card > div { justify-content: space-between; font-size: 11px; font-weight: 650; color: var(--accent-light); margin-bottom: 7px; }
 .target-card code { padding: 2px 4px; border: 1px solid var(--accent-border); background: var(--panel); border-radius: 4px; font-size: 9px; }
 .target-card strong { font: 21px/1.35 var(--math); letter-spacing: .025em; white-space: pre-wrap; overflow-wrap: anywhere; }
-.target-card strong span { font-family: var(--mono); font-size: 14px; margin-right: 4px; color: var(--accent); }
+
 .secondary-target { margin-top: 9px; }
 .target-card .secondary-context { margin: 7px 0 0; flex-wrap: wrap; justify-content: start; }
 .viewer-outline { padding: 12px 13px; border-top: 1px solid var(--line); }

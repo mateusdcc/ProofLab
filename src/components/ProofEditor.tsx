@@ -1,22 +1,23 @@
 import { useEffect, useRef } from "react"
-import { Compartment, EditorState } from "@codemirror/state"
+import { EditorState } from "@codemirror/state"
 import { EditorView, drawSelection, highlightActiveLine, highlightActiveLineGutter, keymap, lineNumbers, placeholder } from "@codemirror/view"
 import { defaultKeymap, history, historyKeymap, indentWithTab } from "@codemirror/commands"
-import { HighlightStyle, StreamLanguage, indentUnit, syntaxHighlighting } from "@codemirror/language"
+import { HighlightStyle, StreamLanguage, indentService, indentUnit, syntaxHighlighting } from "@codemirror/language"
 import { autocompletion, type CompletionContext } from "@codemirror/autocomplete"
 import { setDiagnostics } from "@codemirror/lint"
 import { tags } from "@lezer/highlight"
 import type { Diagnostic } from "../deck"
+import { inlineCompletion } from "./inlineCompletion"
 
-const words = ["From", "To show", "Therefore", "By", "Use", "Apply", "Exact", "Rewrite", "Unfold", "Introduce", "Witness", "Split"]
-const techniques = ["algebraically", "reflexivity", "assumption", "arithmetic", "integer arithmetic", "simplification", "decide"]
+const words = ["From", "To show", "Therefore", "By", "Use", "Apply", "Exact", "Rewrite", "Unfold", "Introduce", "Witness", "Split", "Take", "Left", "Right"]
+const techniques = ["algebraically", "reflexivity", "assumption", "arithmetic", "integer arithmetic", "simplification", "square nonnegativity", "decide"]
 const language = StreamLanguage.define({
   token(stream) {
     if (stream.eatSpace()) return null
     if (stream.match(/^--.*/)) return "comment"
     if (stream.match(/^\[[A-Za-z][\w]*\]/)) return "variableName"
-    if (stream.match(/^(?:To show|we have(?: that)?|From|Therefore|By|Use|Apply|Exact|Rewrite|Unfold|Introduce|Witness|Split)\b/i)) return "keyword"
-    if (stream.match(/^(?:algebraically|arithmetically|arithmetic|reflexivity|reflexively|assumption|simplification|decide)\b/i)) return "atom"
+    if (stream.match(/^(?:To show|we have(?: that)?|From|Therefore|By|Use|Apply|Exact|Rewrite|Unfold|Introduce|Witness|Split|Take|apart as|Left|Right)\b/i)) return "keyword"
+    if (stream.match(/^(?:algebraically|arithmetically|arithmetic|reflexivity|reflexively|assumption|simplification|square nonnegativity|decide)\b/i)) return "atom"
     if (stream.match(/^\d+(?:\/\d+)?|^½/)) return "number"
     if (stream.match(/^[\p{L}_][\p{L}\p{N}_]*/u)) return null
     if (stream.match(/^[=+*/<>∧∨¬∃∀∈↔→≤≥−-]+/)) return "operator"
@@ -43,6 +44,8 @@ type Props = {
   diagnostics: Diagnostic[]
   onEdit: (text: string) => void
   onCursor: (line: number, column: number) => void
+  onInspect: (line: number, column: number) => void
+  suggest: (earlier: string, indent: number, following: string) => Promise<string | null>
   onReady: (api: EditorApi | null) => void
 }
 
@@ -51,9 +54,11 @@ export default function ProofEditor(props: Props) {
   const viewRef = useRef<EditorView | null>(null)
   const current = useRef(props)
   current.current = props
-  const autocompleteConfig = useRef(new Compartment())
 
   useEffect(() => {
+    let dragging = false
+    let extending = false
+    let releaseFrame = 0
     const view = new EditorView({
       parent: host.current!,
       state: EditorState.create({
@@ -61,10 +66,17 @@ export default function ProofEditor(props: Props) {
         extensions: [
           EditorView.contentAttributes.of({ "aria-label": "ProofScript editor" }),
           lineNumbers(), highlightActiveLine(), highlightActiveLineGutter(), drawSelection(), history(),
-          indentUnit.of("  "), keymap.of([indentWithTab, ...defaultKeymap, ...historyKeymap]),
+          indentUnit.of("  "),
+          indentService.of((context, position) => {
+            if (context.lineAt(position).from === context.lineAt(position, -1).from) return null
+            return /^\s*To show \[[A-Za-z]\w*\]:\s*\S/i.test(context.lineAt(position, -1).text)
+              ? context.lineIndent(position, -1) + context.unit : null
+          }),
+          keymap.of([indentWithTab, ...defaultKeymap, ...historyKeymap]),
           EditorView.lineWrapping, language, syntaxHighlighting(highlight),
           placeholder("Write a proof step…"),
-          autocompleteConfig.current.of(autocompletion({ override: [complete], activateOnTyping: true })),
+          autocompletion({ override: [complete], activateOnTyping: true }),
+          inlineCompletion((earlier, indent, following) => current.current.suggest(earlier, indent, following)),
           EditorView.updateListener.of((update) => {
             if (update.docChanged) current.current.onEdit(update.state.doc.toString())
             if (update.selectionSet || update.docChanged) reportCursor(update.view)
@@ -77,7 +89,9 @@ export default function ProofEditor(props: Props) {
     function complete(context: CompletionContext) {
       const reference = context.matchBefore(/\[[A-Za-z0-9_]*$/)
       if (reference) {
-        const local = [...context.state.doc.sliceString(0, context.pos).matchAll(/To show \[([A-Za-z]\w*)\]:/gi)].map((match) => match[1])
+        const prefix = context.state.doc.sliceString(0, context.pos)
+        const local = [...prefix.matchAll(/To show \[([A-Za-z]\w*)\]:|Introduce ([A-Za-z]\w*)\.|apart as ([A-Za-z]\w*),\s*([A-Za-z]\w*)\./gi)]
+          .flatMap((match) => match.slice(1).filter(Boolean))
         return { from: reference.from, options: [...new Set([...current.current.references, ...local])].map((name) => ({ label: `[${name}]`, type: "variable" })) }
       }
       const word = context.matchBefore(/[A-Za-z]+$/)
@@ -90,8 +104,44 @@ export default function ProofEditor(props: Props) {
     function reportCursor(editor: EditorView) {
       const position = editor.state.selection.main.head
       const line = editor.state.doc.lineAt(position)
-      current.current.onCursor(line.number, position - line.from + 1)
+      const column = position - line.from + 1
+      current.current.onCursor(line.number, column)
+      // A changing goal header moves the lines under the pointer. Keep its position
+      // until the selection is collapsed and the mouse/shift gesture has ended.
+      if (!dragging && !extending && editor.state.selection.ranges.every((range) => range.empty)) {
+        current.current.onInspect(line.number, column)
+      }
     }
+
+    function startDrag(event: PointerEvent) {
+      if (event.button === 0) dragging = true
+    }
+    function finishDrag() {
+      if (!dragging) return
+      window.cancelAnimationFrame(releaseFrame)
+      releaseFrame = window.requestAnimationFrame(() => {
+        dragging = false
+        reportCursor(view)
+      })
+    }
+    function startExtend(event: KeyboardEvent) {
+      if (event.shiftKey && /^(Arrow|Home|End|Page)/.test(event.key)) extending = true
+    }
+    function finishExtend(event: KeyboardEvent) {
+      if (event.key !== "Shift" || !extending) return
+      extending = false
+      reportCursor(view)
+    }
+    function leaveWindow() {
+      dragging = false
+      extending = false
+    }
+    view.dom.addEventListener("pointerdown", startDrag, true)
+    view.dom.addEventListener("keydown", startExtend, true)
+    window.addEventListener("pointerup", finishDrag)
+    window.addEventListener("pointercancel", finishDrag)
+    window.addEventListener("keyup", finishExtend)
+    window.addEventListener("blur", leaveWindow)
 
     function jump(line: number, focus = true) {
       const location = view.state.doc.line(Math.max(1, Math.min(line, view.state.doc.lines)))
@@ -110,6 +160,13 @@ export default function ProofEditor(props: Props) {
       focus: () => view.focus(),
     })
     return () => {
+      window.cancelAnimationFrame(releaseFrame)
+      view.dom.removeEventListener("pointerdown", startDrag, true)
+      view.dom.removeEventListener("keydown", startExtend, true)
+      window.removeEventListener("pointerup", finishDrag)
+      window.removeEventListener("pointercancel", finishDrag)
+      window.removeEventListener("keyup", finishExtend)
+      window.removeEventListener("blur", leaveWindow)
       current.current.onReady(null)
       viewRef.current = null
       view.destroy()

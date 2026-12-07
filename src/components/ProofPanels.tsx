@@ -1,5 +1,6 @@
 import { AlertCircle, AlertTriangle, Braces, Check, ChevronDown, ChevronRight, Circle, CircleDot, Clipboard, CodeXml, CornerDownRight, GitBranch, Info, PanelRightClose, Target, Terminal, X } from "lucide-react"
 import { useState } from "react"
+import { MathFormula } from "./MathFormula"
 import { Button, Tabs, TabsContent, TabsList, TabsTrigger } from "./ui/workspace"
 import { readableMath, type Binder, type CheckResult, type Diagnostic, type Entry, type Subgoal } from "../deck"
 
@@ -42,6 +43,7 @@ type ProofViewProps = {
   entry: Entry
   text: string
   line: number
+  column: number
   result: CheckResult | null
   subgoals: Subgoal[]
   checking: boolean
@@ -49,7 +51,7 @@ type ProofViewProps = {
   close: () => void
 }
 
-export function ProofView({ entry, text, line, result, subgoals, checking, reveal, close }: ProofViewProps) {
+export function ProofView({ entry, text, line, column, result, subgoals, checking, reveal, close }: ProofViewProps) {
   const [tab, setTab] = useState("state")
   const [copied, setCopied] = useState(false)
   const [contextOpen, setContextOpen] = useState(true)
@@ -69,7 +71,10 @@ export function ProofView({ entry, text, line, result, subgoals, checking, revea
   const activeGoal = goals[0]
   const target = activeGoal?.target ?? selected?.target ?? entry.goal
   const context = activeGoal?.context ?? [...entry.variables ?? [], ...entry.hypotheses ?? []]
-  const closed = result?.status === "verified" && !current
+  const lines = text.split("\n")
+  const lastStep = lines.findLastIndex((row) => row.trim() && !row.trimStart().startsWith("--")) + 1
+  const closed = result?.status === "verified"
+    && (!current || line > lastStep || (line === lastStep && column > (lines[lastStep - 1]?.trimEnd().length ?? 0)))
   const isDefinition = entry.kind === "definition"
 
   async function copyLean() {
@@ -108,19 +113,19 @@ export function ProofView({ entry, text, line, result, subgoals, checking, revea
               </div>) : <span className="context-empty">No local assumptions</span>}
             </div>}
             <div className="target-card">
-              <div><span><Target size={13} /> Target</span>{selected && <code>{selected.label}</code>}</div>
-              <strong><span>⊢</span> {readableMath(target ?? "")}</strong>
+              <div><span><Target size={13} /> {result?.status === "verified" && current ? `Before line ${current.line}` : "Target"}</span>{selected && <code>{selected.label}</code>}</div>
+              <strong><MathFormula text={`⊢ ${target ?? ""}`} /></strong>
             </div>
             {goals.slice(1).map((goal, index) => <div className="target-card secondary-target" key={index}>
               <div><span><Target size={13} /> {goal.name || `Goal ${index + 2}`}</span></div>
-              <strong><span>⊢</span> {readableMath(goal.target)}</strong>
+              <strong><MathFormula text={`⊢ ${goal.target}`} /></strong>
               {goal.context.length > 0 && <div className="secondary-context">{goal.context.map((item) =>
                 <code key={item.id}>{item.id} : {readableMath(item.type)}</code>)}</div>}
             </div>)}
           </>}
           {closed && <div className="viewer-empty"><Check size={18} /> No remaining goals.</div>}
           {isDefinition && <div className="target-card">
-            <div><span><Braces size={13} /> Definition</span></div><strong>{readableMath(entry.value ?? "")}</strong>
+            <div><span><Braces size={13} /> Definition</span></div><strong><MathFormula text={entry.value ?? ""} /></strong>
           </div>}
         </div>
         {!isDefinition && <div className="viewer-outline">

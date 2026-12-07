@@ -8,7 +8,9 @@ function localKernel(): Plugin {
   return {
     name: "prooflab-local-kernel",
     configureServer(server) {
-      server.middlewares.use("/api/check", (request, response) => {
+      server.middlewares.use("/api", (request, response, next) => {
+        const args = request.url === "/inline" ? ["--inline"] : []
+        if (request.url !== "/check" && request.url !== "/inline") return next()
         const local = /^127\.0\.0\.1:\d+$/.test(request.headers.host ?? "")
         if (!local || request.method !== "POST" || request.headers["content-type"] !== "application/json"
           || request.headers.origin !== `http://${request.headers.host}`) {
@@ -26,7 +28,7 @@ function localKernel(): Plugin {
             response.writeHead(413).end("This proof request is too large.")
             return
           }
-          const child = spawn(executable, [], { stdio: ["pipe", "pipe", "ignore"] })
+          const child = spawn(executable, args, { stdio: ["pipe", "pipe", "ignore"] })
           const output: Buffer[] = []
           child.stdout.on("data", (part: Buffer) => output.push(part))
           child.stdin.on("error", () => {})
@@ -50,6 +52,8 @@ function localKernel(): Plugin {
 
 export default defineConfig({
   plugins: [react(), localKernel()],
+  // NewCM glyph modules register with the same MathJax instance as the renderer.
+  optimizeDeps: { exclude: ["@mathjax/src", "@mathjax/mathjax-newcm-font"] },
   server: { port: 1420, strictPort: true },
   clearScreen: false,
 })

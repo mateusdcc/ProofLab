@@ -15,6 +15,12 @@ The desktop build is available through `npm run tauri build`. For a local browse
 
 **Open deck** accepts an ordered TOML file. **Check proof** runs a check and enables model translation when a justification needs it. The editor checks deterministic steps as you type. On an empty or unfinished line, it can suggest a Lean-checked next step in gray. Press Tab to accept or Escape to dismiss. The keyword menu remains available as you type. Use `⌘K` or `Ctrl+K` for the command palette and `⌘P` or `Ctrl+P` for symbols. The right-hand **Generated Lean** tab shows the source produced by ProofScript.
 
+## Documentation and inspector
+
+Hover a keyword, mathematical operator, or named reference in the editor to see its meaning and an example. Press F1 at the caret for the same help from the keyboard. Use **Open documentation** to keep it in an editor tab. You can also choose **ProofScript documentation** from the command palette. Point to a result or move through the list with the arrow keys to preview it, then click or press Enter to open a tab.
+
+The right inspector keeps the active Lean goal in **Goals**. **Symbols** includes the local context, definitions, and ProofScript reference. **Propositions** lists the deck’s theorems and propositions in order and indicates where they can be cited. **Lean** shows the generated source.
+
 ## Deck format
 
 Start with [Foundations](examples/foundations.toml) for 18 exercises and six worked examples. Worked examples have a book icon and come with a proof you can edit and inspect. Deck progress counts the exercises. Repeated `[[entries]]` tables specify the order. A theorem or proposition has a formal `goal`, optional typed `variables` and `hypotheses`, and an optional starter `proof`. A definition supplies a Lean `signature` and `value`. The `statement` field is the display text. An optional `latex` field provides exact MathJax notation, and `worked = true` labels a completed starter proof as a worked example. Keep the display statement consistent with the formal goal and hypotheses.

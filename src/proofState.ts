@@ -1,5 +1,9 @@
 import type { Binder, CheckResult, Entry, Subgoal } from "./deck"
 
+export function proofBeforeLine(text: string, line: number) {
+  return text.split("\n").slice(0, line - 1).join("\n")
+}
+
 export function previewSubgoals(text: string): Subgoal[] {
   return text.split("\n").flatMap((row, index) => {
     const match = /^( *)to show \[([A-Za-z]\w*)\]:\s*(.+?)\.?\s*$/i.exec(row)
@@ -39,24 +43,20 @@ function parseGoals(trace: string | undefined) {
   })
 }
 
-export function inspectProof(entry: Entry, text: string, subgoals: Subgoal[], result: CheckResult | null, line: number, column: number) {
-  const path = subgoalPath(text, subgoals, line)
-  const selected = path.at(-1)
-  const final = (result?.states ?? []).findLast((state) => state.phase === "final")
-  const before = (result?.states ?? []).filter((state) => state.phase === "before")
+export function inspectProof(entry: Entry, text: string, subgoals: Subgoal[], result: CheckResult | null, line: number) {
+  const selected = subgoalPath(text, subgoals, line).at(-1)
+  const depth = (selected?.depth ?? 0) + 1
+  const states = (result?.states ?? []).filter((state) => state.depth === depth)
+  const terminal = states.findLast((state) =>
+    state.phase === (selected ? "subgoal" : "final") && state.line >= (selected?.line ?? 1))
+  const before = states.filter((state) => state.phase === "before")
   const current = selected?.line === line
-    ? (selected.case ? before.find((state) => state.line === line)
-      : before.find((state) => state.line > line && subgoalPath(text, [selected], state.line).length > 0)
-        ?? before.filter((state) => state.line === line).at(1))
+    ? before.find((state) => state.line === line || (state.line > line && subgoalPath(text, [selected], state.line).length > 0))
     : before.findLast((state) => state.line === line)
-      ?? (selected ? before.findLast((state) => state.line > selected.line && state.line < line) : undefined)
-      ?? before.find((state) => state.line > line)
-      ?? final
+      ?? before.find((state) => state.line > line && (!selected || subgoalPath(text, [selected], state.line).length > 0))
+      ?? terminal
   const goals = parseGoals(current?.text)
   const declared = [...entry.variables ?? [], ...entry.hypotheses ?? []]
-  const lines = text.split("\n")
-  const lastStep = lines.findLastIndex((row) => row.trim() && !row.trimStart().startsWith("--")) + 1
-  const closed = result?.status === "verified"
-    && (!current || line > lastStep || (line === lastStep && column > (lines[lastStep - 1]?.trimEnd().length ?? 0)))
+  const closed = result?.status === "verified" && !current && selected?.line !== line
   return { selected, current, goals, declared, closed }
 }

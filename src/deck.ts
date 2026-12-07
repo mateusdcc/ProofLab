@@ -24,7 +24,7 @@ export type Entry = {
 
 export type Deck = { title: string; entries: Entry[]; source: string; filename: string; key: string }
 export type Diagnostic = { line: number; severity: "error" | "warning" | "info"; source: string; message: string }
-export type ProofState = { line: number; phase: "before" | "subgoal" | "final"; text: string }
+export type ProofState = { line: number; depth: number; phase: "before" | "subgoal" | "final"; text: string }
 export type Subgoal = { line: number; depth: number; label: string; target: string; case?: boolean }
 export type CheckResult = {
   status: "open" | "verified" | "error" | "definition" | "unavailable"

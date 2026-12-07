@@ -9,7 +9,7 @@ import { checkProof, naturalNumbersDeck, openDeckSource, previousFoundationsKey,
 import { MathFormula } from "./components/MathFormula"
 import ProofEditor, { type EditorApi } from "./components/ProofEditor"
 import { Problems, ProofView } from "./components/ProofPanels"
-import { inspectProof, previewSubgoals, subgoalPath } from "./proofState"
+import { inspectProof, previewSubgoals, proofBeforeLine, subgoalPath } from "./proofState"
 import { bindingReference, entryReference, unknownReference } from "./proofSymbols"
 import { referenceGroups, referenceTopics, type ReferenceDoc } from "./proofReference"
 import { DocumentationPages, WorkbenchTabs } from "./components/DocumentationTabs"
@@ -19,8 +19,7 @@ import { Button, CommandDialog, CommandGroup, CommandItem, Tabs } from "./compon
 type Theme = "Graphite" | "Midnight" | "Paper"
 type Palette = "commands" | "symbols" | "themes" | "language" | "docs" | null
 type Session = { proofs: Proofs; verified: string[]; active?: string }
-type ProofPosition = { line: number; column: number }
-type GoalTrace = { source: string; result: CheckResult; position?: ProofPosition }
+type GoalTrace = { source: string; result: CheckResult; previous?: ReturnType<typeof inspectProof> }
 
 const blankSession: Session = { proofs: {}, verified: [] }
 const noDiagnostics: CheckResult["diagnostics"] = []
@@ -89,7 +88,7 @@ function App() {
   const [notice, setNotice] = useState("")
   const [collapsed, setCollapsed] = useState<string[]>([])
   const [cursor, setCursor] = useState({ line: 1, column: 1 })
-  const [inspected, setInspected] = useState({ line: 1, column: 1 })
+  const [inspectedLine, setInspectedLine] = useState(1)
   const [checking, setChecking] = useState(false)
   const [result, setResult] = useState<CheckResult | null>(null)
   const [goalTrace, setGoalTrace] = useState<GoalTrace | null>(null)
@@ -107,10 +106,11 @@ function App() {
   const previous = position > 0 ? deck.entries[position - 1] : undefined
   const diagnostics = result?.diagnostics ?? noDiagnostics
   const subgoals = useMemo(() => result?.subgoals ?? previewSubgoals(source), [result, source])
-  const activeSubgoals = subgoalPath(source, subgoals, inspected.line)
-  const goalPosition = goalTrace?.position ?? inspected
-  const inspection = inspectProof(entry, goalTrace?.source ?? source, goalTrace?.result.subgoals ?? subgoals,
-    goalTrace?.result ?? result, goalPosition.line, goalPosition.column)
+  const activeSubgoals = subgoalPath(source, subgoals, inspectedLine)
+  const prefix = proofBeforeLine(source, inspectedLine)
+  const checkedPrefix = goalTrace !== null && proofBeforeLine(goalTrace.source, inspectedLine) === prefix
+  const inspection = (!checkedPrefix ? goalTrace?.previous : undefined)
+    ?? inspectProof(entry, source, subgoals, goalTrace?.result ?? result, inspectedLine)
   const isDefinition = entry.kind === "definition"
   const complete = result?.status === "verified"
   const exercises = deck.entries.filter((item) => item.kind !== "definition" && !item.worked)
@@ -137,6 +137,24 @@ function App() {
     if (activeTab === "proof") editor.current?.measure()
   }, [activeTab])
 
+  useEffect(() => {
+    if (!viewerOpen || isDefinition || checkedPrefix || !prefix.trim()) return
+    let canceled = false
+    // Checking only earlier lines lets the inspector update even if the draft line is unfinished.
+    const timer = window.setTimeout(() => {
+      void checkProof(deck, entry, prefix, session.proofs, false).then((checked) => {
+        if (!canceled && checked.states.length) {
+          setGoalTrace((trace) => trace && proofBeforeLine(trace.source, inspectedLine) === prefix
+            ? trace : { source: prefix, result: checked })
+        }
+      }).catch(() => { /* The full check reports errors and availability. */ })
+    }, 60)
+    return () => {
+      canceled = true
+      window.clearTimeout(timer)
+    }
+  }, [deck, entry, viewerOpen, isDefinition, prefix, inspectedLine, checkedPrefix])
+
   function openDoc(doc: ReferenceDoc) {
     setOpenDocs((current) => current.some((item) => item.id === doc.id)
       ? current.map((item) => item.id === doc.id ? doc : item)
@@ -156,7 +174,7 @@ function App() {
   function resolveReference(token: string, line: number) {
     const bracketed = token.startsWith("[") && token.endsWith("]")
     const name = bracketed ? token.slice(1, -1) : token
-    const snapshot = inspectProof(entry, source, subgoals, result, line, 1)
+    const snapshot = inspectProof(entry, source, subgoals, result, line)
     const context = snapshot.goals[0]?.context ?? snapshot.declared
     const binding = context.find((binder) => binder.id === name)
     if (binding) return bindingReference(deck.key, entry, binding, subgoals)
@@ -209,7 +227,7 @@ function App() {
     setResult(null)
     setGoalTrace(null)
     setCursor({ line: 1, column: 1 })
-    setInspected({ line: 1, column: 1 })
+    setInspectedLine(1)
     setSession((current) => ({ ...current, active: item.id }))
     if (window.innerWidth < 1000) setNavigatorOpen(false)
   }
@@ -219,8 +237,8 @@ function App() {
     latestJob.current++
     setChecking(true)
     setResult(null)
-    // Keep the caret and Lean trace aligned to the same draft while checking the edit.
-    setGoalTrace((trace) => trace && !trace.position ? { ...trace, position: inspected } : trace)
+    // Keep the displayed goal until Lean has checked the prefix for the next line.
+    setGoalTrace((trace) => trace && checkedPrefix ? { ...trace, previous: inspection } : trace)
     setSession((current) => ({
       ...current,
       proofs: { ...current.proofs, [entry.id]: text },
@@ -239,6 +257,7 @@ function App() {
       setCollapsed([])
       setResult(null)
       setGoalTrace(null)
+      setInspectedLine(1)
       setNotice("")
       try {
         localStorage.setItem("prooflab.deck", JSON.stringify({
@@ -406,7 +425,7 @@ function App() {
                 {entry.guidance?.trim() && <ProofGuide key={`guide:${deck.key}:${entry.id}`} text={entry.guidance} />}
                 <ProofEditor key={`${deck.key}:${entry.id}`} text={source} references={references} diagnostics={diagnostics}
                   initialLine={entry.id === sampleId && deck.key === starterDeck.key && source === entry.proof ? 6 : 1}
-                  onEdit={edit} onCursor={(line, column) => setCursor({ line, column })} onInspect={(line, column) => setInspected({ line, column })}
+                  onEdit={edit} onCursor={(line, column) => setCursor({ line, column })} onInspect={setInspectedLine}
                   suggest={(earlier, indent, following) => suggestProofLine(deck, entry, earlier, session.proofs, indent, following)}
                   resolveReference={resolveReference} openDoc={openDoc} onReady={(api) => { editor.current = api }} />
                 {complete && next && <Button className="next-button" variant="outline" onClick={() => select(next)}><Check size={14} /> Next proposition <ArrowRight size={15} /></Button>}

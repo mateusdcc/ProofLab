@@ -13,11 +13,11 @@ npm run tauri dev
 
 The desktop build is available through `npm run tauri build`. For a local browser development preview, use `npm run dev` and open `http://127.0.0.1:1420`. Stop that preview before starting Tauri in development mode.
 
-**Open deck** accepts an ordered TOML file. **Check proof** runs a check and enables model translation when a justification needs it. The editor checks deterministic steps as you type. Use `⌘K` or `Ctrl+K` for the command palette and `⌘P` or `Ctrl+P` for symbols. The right-hand **Generated Lean** tab shows the source produced by ProofScript.
+**Open deck** accepts an ordered TOML file. **Check proof** runs a check and enables model translation when a justification needs it. The editor checks deterministic steps as you type. On an empty or unfinished line, it can suggest a Lean-checked next step in gray. Press Tab to accept or Escape to dismiss. The keyword menu remains available as you type. Use `⌘K` or `Ctrl+K` for the command palette and `⌘P` or `Ctrl+P` for symbols. The right-hand **Generated Lean** tab shows the source produced by ProofScript.
 
 ## Deck format
 
-Start with [Foundations](examples/foundations.toml). Repeated `[[entries]]` tables specify the order. A theorem or proposition has a formal `goal`, optional typed `variables` and `hypotheses`, and an optional starter `proof`. A definition supplies a Lean `signature` and `value`. The `statement` field is the display text. Make it agree with the formal goal and hypotheses.
+Start with [Foundations](examples/foundations.toml) for 18 exercises and six worked examples. Worked examples have a book icon and come with a proof you can edit and inspect. Deck progress counts the exercises. Repeated `[[entries]]` tables specify the order. A theorem or proposition has a formal `goal`, optional typed `variables` and `hypotheses`, and an optional starter `proof`. A definition supplies a Lean `signature` and `value`. The `statement` field is the display text. An optional `latex` field provides exact MathJax notation, and `worked = true` labels a completed starter proof as a worked example. Keep the display statement consistent with the formal goal and hypotheses.
 
 ```toml
 title = "Equations"
@@ -27,6 +27,7 @@ id = "solve_linear"
 kind = "theorem"
 title = "Solve a linear equation"
 statement = "2x + 3 = 4 ⟹ x = ½"
+latex = '2x+3=4\;\Longrightarrow\;x=\frac{1}{2}'
 goal = "x = 1 / 2"
 variables = [{ id = "x", type = "Rat" }]
 hypotheses = [{ id = "H1", type = "2 * x + 3 = 4" }]
@@ -43,7 +44,7 @@ To show [S1]: 2x = 1.
 From [S1], therefore, algebraically, x = 1 / 2.
 ```
 
-Indent a subgoal body by two spaces. Its identifier becomes a local fact when the body ends. Other forms include `Use [H1].`, `Apply [H1].`, `Rewrite [H1].`, `Unfold [even].`, `Introduce h.`, `Witness 0.`, `Split.`, `By assumption.`, `By reflexivity.`, and `By simplification.`. References can point to eligible locals or earlier deck entries. Earlier propositions used as lemmas must verify. A definition named `even` is emitted as `prooflab_even` for use in formal terms.
+Indent a subgoal body by two spaces. Its identifier becomes a local fact when the body ends. Other forms include `Use [H1].`, `Apply [H1].`, `Rewrite [H1].`, `Unfold [even].`, `Introduce h.`, `Witness 0.`, `Split.`, `By assumption.`, `By reflexivity.`, and `By simplification.`. References can point to eligible locals or earlier deck entries. Use `Take [H1] apart as hLeft, hRight.` to name the parts of a conjunction or an existential hypothesis. `Left.` and `Right.` select a disjunct. `By square nonnegativity.` proves that an integer square is nonnegative. Earlier propositions used as lemmas must verify. A definition named `even` is emitted as `prooflab_even` for use in formal terms.
 
 ## Local translation
 
@@ -64,4 +65,4 @@ cargo build -p prooflab-kernel
 cargo run -q -p prooflab-kernel --bin prooflab-lsp
 ```
 
-The LSP serves syntax diagnostics and keyword completions over stdio. The desktop editor uses the same kernel through Tauri IPC and adds deck-aware completions and Lean diagnostics. The current formal syntax targets Lean’s core library. ProofScript’s open-ended justification form is bounded by the supported tactics. Set `PROOFLAB_LEAN` to select a Lean executable explicitly.
+The LSP serves syntax diagnostics, keyword completions, and checked inline suggestions over stdio. Set `initializationOptions.deck` to the deck TOML and `initializationOptions.active` to the theorem ID to supply goal context to a standalone editor. The desktop editor calls the same kernel through Tauri IPC. The current formal syntax targets Lean’s core library. ProofScript’s open-ended justification form is bounded by the supported tactics. Set `PROOFLAB_LEAN` to select a Lean executable explicitly.

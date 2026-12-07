@@ -6,6 +6,7 @@ section = "Foundations"
 kind = "definition"
 title = "Divisibility"
 statement = "a ∣ b ↔ ∃ k, b = a * k"
+latex = 'a\mid b\;\Longleftrightarrow\;\exists k,\ b=ak'
 signature = "(a b : Int) : Prop"
 value = "∃ k : Int, b = a * k"
 description = "An integer a divides b if b is an integer multiple of a."
@@ -16,6 +17,7 @@ section = "Foundations"
 kind = "definition"
 title = "Even integer"
 statement = "Even(n) ↔ ∃ k, n = 2k"
+latex = '\operatorname{Even}(n)\;\Longleftrightarrow\;\exists k,\ n=2k'
 signature = "(n : Int) : Prop"
 value = "∃ k : Int, n = 2 * k"
 description = "An integer is even if it is twice an integer."
@@ -26,6 +28,7 @@ section = "Algebra"
 kind = "theorem"
 title = "Solving a linear equation"
 statement = "2x + 3 = 4  ⟹  x = ½"
+latex = '2x+3=4\;\Longrightarrow\;x=\frac{1}{2}'
 goal = "x = 1 / 2"
 variables = [{ id = "x", type = "Rat" }]
 hypotheses = [{ id = "H1", type = "2 * x + 3 = 4" }]
@@ -47,6 +50,7 @@ section = "Algebra"
 kind = "theorem"
 title = "Commutativity of addition"
 statement = "a + b = b + a"
+latex = 'a+b=b+a'
 goal = "a + b = b + a"
 variables = [{ id = "a", type = "Int" }, { id = "b", type = "Int" }]
 description = "Let a and b be integers."
@@ -57,9 +61,85 @@ section = "Algebra"
 kind = "theorem"
 title = "Sum of two even integers"
 statement = "Even(a) ∧ Even(b) ⟹ Even(a + b)"
+latex = '\operatorname{Even}(a)\land\operatorname{Even}(b)\;\Longrightarrow\;\operatorname{Even}(a+b)'
 goal = "prooflab_even (a + b)"
 variables = [{ id = "a", type = "Int" }, { id = "b", type = "Int" }]
 hypotheses = [{ id = "H1", type = "prooflab_even a" }, { id = "H2", type = "prooflab_even b" }]
+
+[[entries]]
+id = "natural_add_zero"
+section = "Algebra"
+kind = "theorem"
+title = "Adding zero"
+statement = "n + 0 = n"
+latex = 'n+0=n'
+goal = "n + 0 = n"
+variables = [{ id = "n", type = "Nat" }]
+description = "Simplify a natural-number expression."
+worked = true
+proof = '''
+By simplification.
+'''
+
+[[entries]]
+id = "zero_addition_pair"
+section = "Algebra"
+kind = "theorem"
+title = "Zero on both sides"
+statement = "(n + 0 = n) ∧ (0 + n = n)"
+latex = '(n+0=n)\land(0+n=n)'
+goal = "(n + 0 = n) ∧ (0 + n = n)"
+variables = [{ id = "n", type = "Nat" }]
+description = "Split the conjunction, then use the earlier Adding zero theorem for the first goal."
+worked = true
+proof = '''
+Split.
+Apply [natural_add_zero].
+By simplification.
+'''
+
+[[entries]]
+id = "cancel_addition"
+section = "Algebra"
+kind = "proposition"
+title = "Cancel a common summand"
+statement = "a + c = b + c ⟹ a = b"
+latex = 'a+c=b+c\;\Longrightarrow\;a=b'
+goal = "a = b"
+variables = [{ id = "a", type = "Int" }, { id = "b", type = "Int" }, { id = "c", type = "Int" }]
+hypotheses = [{ id = "H1", type = "a + c = b + c" }]
+
+[[entries]]
+id = "difference_of_squares"
+section = "Algebra"
+kind = "theorem"
+title = "Difference of squares"
+statement = "(a + b)(a − b) = a² − b²"
+latex = '(a+b)(a-b)=a^2-b^2'
+goal = "(a + b) * (a - b) = a ^ 2 - b ^ 2"
+variables = [{ id = "a", type = "Int" }, { id = "b", type = "Int" }]
+
+[[entries]]
+id = "successor_bound"
+section = "Algebra"
+kind = "proposition"
+title = "Bound by a successor"
+statement = "m ≤ n ⟹ m < n + 1"
+latex = 'm\le n\;\Longrightarrow\;m<n+1'
+goal = "m < n + 1"
+variables = [{ id = "m", type = "Nat" }, { id = "n", type = "Nat" }]
+hypotheses = [{ id = "H1", type = "m ≤ n" }]
+
+[[entries]]
+id = "rational_shift"
+section = "Algebra"
+kind = "proposition"
+title = "Undo a rational shift"
+statement = "x − 5/3 = 2/3 ⟹ x = 7/3"
+latex = 'x-\frac{5}{3}=\frac{2}{3}\;\Longrightarrow\;x=\frac{7}{3}'
+goal = "x = 7 / 3"
+variables = [{ id = "x", type = "Rat" }]
+hypotheses = [{ id = "H1", type = "x - 5 / 3 = 2 / 3" }]
 
 [[entries]]
 id = "and_commutes"
@@ -67,6 +147,7 @@ section = "Logic"
 kind = "theorem"
 title = "Conjunction commutes"
 statement = "P ∧ Q ⟹ Q ∧ P"
+latex = 'P\land Q\;\Longrightarrow\;Q\land P'
 goal = "Q ∧ P"
 variables = [{ id = "P", type = "Prop" }, { id = "Q", type = "Prop" }]
 hypotheses = [{ id = "H1", type = "P ∧ Q" }]
@@ -77,6 +158,176 @@ section = "Logic"
 kind = "theorem"
 title = "Transitivity of implication"
 statement = "(P → Q) ∧ (Q → R) ⟹ (P → R)"
+latex = '(P\to Q)\land(Q\to R)\;\Longrightarrow\;(P\to R)'
 goal = "P → R"
 variables = [{ id = "P", type = "Prop" }, { id = "Q", type = "Prop" }, { id = "R", type = "Prop" }]
 hypotheses = [{ id = "H1", type = "P → Q" }, { id = "H2", type = "Q → R" }]
+
+[[entries]]
+id = "conjunction_extract"
+section = "Logic"
+kind = "proposition"
+title = "Read a conjunction"
+statement = "P ∧ Q ⟹ Q"
+latex = 'P\land Q\;\Longrightarrow\;Q'
+goal = "Q"
+variables = [{ id = "P", type = "Prop" }, { id = "Q", type = "Prop" }]
+hypotheses = [{ id = "H1", type = "P ∧ Q" }]
+worked = true
+proof = '''
+Take [H1] apart as hP, hQ.
+Use [hQ].
+'''
+
+[[entries]]
+id = "disjunction_intro"
+section = "Logic"
+kind = "proposition"
+title = "Prove a disjunct"
+statement = "P ⟹ P ∨ Q"
+latex = 'P\;\Longrightarrow\;P\lor Q'
+goal = "P ∨ Q"
+variables = [{ id = "P", type = "Prop" }, { id = "Q", type = "Prop" }]
+hypotheses = [{ id = "H1", type = "P" }]
+worked = true
+proof = '''
+Left.
+Use [H1].
+'''
+
+[[entries]]
+id = "conjunction_associates"
+section = "Logic"
+kind = "theorem"
+title = "Reassociate a conjunction"
+statement = "(P ∧ Q) ∧ R ⟹ P ∧ (Q ∧ R)"
+latex = '(P\land Q)\land R\;\Longrightarrow\;P\land(Q\land R)'
+goal = "P ∧ (Q ∧ R)"
+variables = [{ id = "P", type = "Prop" }, { id = "Q", type = "Prop" }, { id = "R", type = "Prop" }]
+hypotheses = [{ id = "H1", type = "(P ∧ Q) ∧ R" }]
+
+[[entries]]
+id = "modus_tollens"
+section = "Logic"
+kind = "theorem"
+title = "Modus tollens"
+statement = "(P → Q) ∧ ¬Q ⟹ ¬P"
+latex = '(P\to Q)\land\neg Q\;\Longrightarrow\;\neg P'
+goal = "¬ P"
+variables = [{ id = "P", type = "Prop" }, { id = "Q", type = "Prop" }]
+hypotheses = [{ id = "H1", type = "P → Q" }, { id = "H2", type = "¬ Q" }]
+
+[[entries]]
+id = "implication_identity"
+section = "Logic"
+kind = "proposition"
+title = "Identity implication"
+statement = "P → P"
+latex = 'P\to P'
+goal = "P → P"
+variables = [{ id = "P", type = "Prop" }]
+
+[[entries]]
+id = "successor_witness"
+section = "Witnesses"
+kind = "proposition"
+title = "Exhibit a successor"
+statement = "∃ k : ℕ, k = n + 1"
+latex = '\exists k\in\mathbb{N},\quad k=n+1'
+goal = "∃ k : Nat, k = n + 1"
+variables = [{ id = "n", type = "Nat" }]
+description = "Choose a witness, then check that it has the required property."
+worked = true
+proof = '''
+Witness (n + 1).
+By reflexivity.
+'''
+
+[[entries]]
+id = "strictly_between"
+section = "Witnesses"
+kind = "proposition"
+title = "An integer in between"
+statement = "∃ k : ℤ, a < k ∧ k < a + 2"
+latex = '\exists k\in\mathbb{Z},\quad a<k\land k<a+2'
+goal = "∃ k : Int, a < k ∧ k < a + 2"
+variables = [{ id = "a", type = "Int" }]
+
+[[entries]]
+id = "square_witness"
+section = "Witnesses"
+kind = "proposition"
+title = "Exhibit a square"
+statement = "∃ k : ℤ, k ≥ 0 ∧ k = n²"
+latex = '\exists k\in\mathbb{Z},\quad k\ge0\land k=n^2'
+goal = "∃ k : Int, k ≥ 0 ∧ k = n ^ 2"
+variables = [{ id = "n", type = "Int" }]
+
+[[entries]]
+id = "odd"
+section = "Number theory"
+kind = "definition"
+title = "Odd integer"
+statement = "Odd(n) ↔ ∃ k, n = 2k + 1"
+latex = '\operatorname{Odd}(n)\;\Longleftrightarrow\;\exists k,\ n=2k+1'
+signature = "(n : Int) : Prop"
+value = "∃ k : Int, n = 2 * k + 1"
+description = "An odd integer is one more than an even integer."
+
+[[entries]]
+id = "zero_even"
+section = "Number theory"
+kind = "proposition"
+title = "Zero is even"
+statement = "Even(0)"
+latex = '\operatorname{Even}(0)'
+goal = "prooflab_even 0"
+worked = true
+proof = '''
+Unfold [even].
+Witness 0.
+By reflexivity.
+'''
+
+[[entries]]
+id = "doubled_even"
+section = "Number theory"
+kind = "proposition"
+title = "Doubling gives an even integer"
+statement = "Even(2n)"
+latex = '\operatorname{Even}(2n)'
+goal = "prooflab_even (2 * n)"
+variables = [{ id = "n", type = "Int" }]
+
+[[entries]]
+id = "even_successor_odd"
+section = "Number theory"
+kind = "theorem"
+title = "The successor of an even integer is odd"
+statement = "Even(n) ⟹ Odd(n + 1)"
+latex = '\operatorname{Even}(n)\;\Longrightarrow\;\operatorname{Odd}(n+1)'
+goal = "prooflab_odd (n + 1)"
+variables = [{ id = "n", type = "Int" }]
+hypotheses = [{ id = "H1", type = "prooflab_even n" }]
+
+[[entries]]
+id = "odd_sum_even"
+section = "Number theory"
+kind = "theorem"
+title = "Two odd integers sum to an even integer"
+statement = "Odd(a) ∧ Odd(b) ⟹ Even(a + b)"
+latex = '\operatorname{Odd}(a)\land\operatorname{Odd}(b)\;\Longrightarrow\;\operatorname{Even}(a+b)'
+goal = "prooflab_even (a + b)"
+variables = [{ id = "a", type = "Int" }, { id = "b", type = "Int" }]
+hypotheses = [{ id = "H1", type = "prooflab_odd a" }, { id = "H2", type = "prooflab_odd b" }]
+
+[[entries]]
+id = "divisibility_transitive"
+section = "Number theory"
+kind = "theorem"
+title = "Transitivity of divisibility"
+statement = "a ∣ b ∧ b ∣ c ⟹ a ∣ c"
+latex = 'a\mid b\;\land\;b\mid c\;\Longrightarrow\;a\mid c'
+goal = "prooflab_divides a c"
+variables = [{ id = "a", type = "Int" }, { id = "b", type = "Int" }, { id = "c", type = "Int" }]
+hypotheses = [{ id = "H1", type = "prooflab_divides a b" }, { id = "H2", type = "prooflab_divides b c" }]

@@ -1,0 +1,67 @@
+# ProofLab
+
+ProofLab is a local Tauri workspace for working through an ordered deck of definitions and propositions. Write one proof step at a time in ProofScript and inspect the generated Lean, local context, goals, and diagnostics. Proof drafts and deck progress are stored on this machine.
+
+## Run
+
+Use Rust, Node.js, and [Lean 4 through Elan](https://lean-lang.org/install/). ProofLab has been tested with Lean 4.36.0. On macOS a source build also requires the [Tauri prerequisites](https://v2.tauri.app/start/prerequisites/#macos).
+
+```sh
+npm ci
+npm run tauri dev
+```
+
+The desktop build is available through `npm run tauri build`. For a local browser development preview, use `npm run dev` and open `http://127.0.0.1:1420`. Stop that preview before starting Tauri in development mode.
+
+**Open deck** accepts an ordered TOML file. **Check proof** runs a check and enables model translation when a justification needs it. The editor checks deterministic steps as you type. Use `⌘K` or `Ctrl+K` for the command palette and `⌘P` or `Ctrl+P` for symbols. The right-hand **Generated Lean** tab shows the source produced by ProofScript.
+
+## Deck format
+
+Start with [Foundations](examples/foundations.toml). Repeated `[[entries]]` tables specify the order. A theorem or proposition has a formal `goal`, optional typed `variables` and `hypotheses`, and an optional starter `proof`. A definition supplies a Lean `signature` and `value`. The `statement` field is the display text. Make it agree with the formal goal and hypotheses.
+
+```toml
+title = "Equations"
+
+[[entries]]
+id = "solve_linear"
+kind = "theorem"
+title = "Solve a linear equation"
+statement = "2x + 3 = 4 ⟹ x = ½"
+goal = "x = 1 / 2"
+variables = [{ id = "x", type = "Rat" }]
+hypotheses = [{ id = "H1", type = "2 * x + 3 = 4" }]
+```
+
+This ProofScript proves the example over the rational numbers.
+
+```text
+From [H1], we have 2x + 3 = 4.
+
+To show [S1]: 2x = 1.
+  From [H1], algebraically.
+
+From [S1], therefore, algebraically, x = 1 / 2.
+```
+
+Indent a subgoal body by two spaces. Its identifier becomes a local fact when the body ends. Other forms include `Use [H1].`, `Apply [H1].`, `Rewrite [H1].`, `Unfold [even].`, `Introduce h.`, `Witness 0.`, `Split.`, `By assumption.`, `By reflexivity.`, and `By simplification.`. References can point to eligible locals or earlier deck entries. Earlier propositions used as lemmas must verify. A definition named `even` is emitted as `prooflab_even` for use in formal terms.
+
+## Local translation
+
+Install and start [Ollama](https://ollama.com/) and download the default model.
+
+```sh
+ollama pull hf.co/mradermacher/Kimina-Prover-RL-0.6B-GGUF:Q4_K_M
+```
+
+This is the [484 MB quantization](https://huggingface.co/mradermacher/Kimina-Prover-RL-0.6B-GGUF) of [Kimina-Prover-RL-0.6B](https://huggingface.co/AI-MO/Kimina-Prover-RL-0.6B), a Lean-specialized model. On a step such as `From [H1], by propositional reasoning.`, ProofScript resolves the reference and sends the model a typed context. The model selects from a fixed list of Lean tactics. Lean checks the generated step, and a rejected tactic can trigger one retry with Lean's diagnostic. Lean-checked translations are cached locally and rechecked when you reopen the proof. The model runs through the local Ollama server and is downloaded separately from the app. Set `PROOFLAB_MODEL` before launching to select another installed model.
+
+## Kernel
+
+[`kernel/`](kernel/) is a standalone Rust crate with its own local Git repository. The application links it through a Cargo path dependency and tracks its source so a checkout of ProofLab can build offline with cached dependencies. It owns parsing, scoping, Lean code generation, model translation, and proof verification. It provides a JSON checker and a ProofScript language server for other editors.
+
+```sh
+cargo build -p prooflab-kernel
+cargo run -q -p prooflab-kernel --bin prooflab-lsp
+```
+
+The LSP serves syntax diagnostics and keyword completions over stdio. The desktop editor uses the same kernel through Tauri IPC and adds deck-aware completions and Lean diagnostics. The current formal syntax targets Lean’s core library. ProofScript’s open-ended justification form is bounded by the supported tactics. Set `PROOFLAB_LEAN` to select a Lean executable explicitly.

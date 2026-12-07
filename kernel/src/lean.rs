@@ -1,0 +1,273 @@
+use crate::{CheckResult, Diagnostic, ProofState, language::Line};
+use serde::Deserialize;
+use std::{
+    io::{Read, Seek, Write},
+    path::PathBuf,
+    process::{Command, Stdio},
+    time::Duration,
+};
+use wait_timeout::ChildExt;
+
+pub(crate) struct Program {
+    lines: Vec<Line>,
+}
+
+impl Program {
+    pub(crate) fn new() -> Self {
+        let mut program = Self { lines: Vec::new() };
+        program.push(
+            "import Init\n\nset_option autoImplicit false\nset_option maxHeartbeats 200000",
+            None,
+        );
+        program
+    }
+
+    pub(crate) fn push(&mut self, lean: &str, source: Option<usize>) {
+        self.lines.extend(lean.split('\n').map(|lean| Line {
+            lean: lean.to_string(),
+            source,
+            phase: None,
+            display: true,
+        }));
+    }
+
+    pub(crate) fn push_line(&mut self, line: Line) {
+        self.lines.push(line);
+    }
+
+    pub(crate) fn display(&self) -> String {
+        self.lines
+            .iter()
+            .filter(|line| line.display)
+            .map(|line| line.lean.as_str())
+            .collect::<Vec<_>>()
+            .join("\n")
+    }
+
+    pub(crate) fn axioms(&mut self, name: &str) {
+        self.push_line(Line {
+            lean: format!("#print axioms {name}"),
+            source: None,
+            phase: Some("axioms"),
+            display: false,
+        });
+    }
+}
+
+#[derive(Deserialize)]
+struct Position {
+    line: usize,
+}
+
+#[derive(Deserialize)]
+struct Message {
+    data: String,
+    pos: Option<Position>,
+    severity: String,
+}
+
+pub(crate) fn verify(program: Program, result: &mut CheckResult, definition: bool) {
+    if let Err(message) = run(program, result, definition) {
+        result.status = "unavailable";
+        result
+            .diagnostics
+            .push(Diagnostic::new(1, "error", "Lean 4", message));
+    }
+}
+
+fn run(program: Program, result: &mut CheckResult, definition: bool) -> Result<(), String> {
+    let directory = tempfile::tempdir().map_err(io_error)?;
+    let mut source = tempfile::tempfile().map_err(io_error)?;
+    let mut output = tempfile::tempfile().map_err(io_error)?;
+    let mut errors = tempfile::tempfile().map_err(io_error)?;
+    for line in &program.lines {
+        writeln!(source, "{}", line.lean).map_err(io_error)?;
+    }
+    source.rewind().map_err(io_error)?;
+    let mut child = Command::new(executable())
+        .args(["--json", "--stdin", "-j", "1", "-M", "4096"])
+        .current_dir(directory.path())
+        .stdin(Stdio::from(source))
+        .stdout(Stdio::from(output.try_clone().map_err(io_error)?))
+        .stderr(Stdio::from(errors.try_clone().map_err(io_error)?))
+        .spawn()
+        .map_err(|error| {
+            format!("Could not start Lean 4. Install it with Elan or set PROOFLAB_LEAN. {error}")
+        })?;
+    let status = match child
+        .wait_timeout(Duration::from_secs(18))
+        .map_err(io_error)?
+    {
+        Some(status) => status,
+        None => {
+            let _ = child.kill();
+            let _ = child.wait();
+            return Err("Lean took more than 18 seconds to respond.".into());
+        }
+    };
+    output.rewind().map_err(io_error)?;
+    errors.rewind().map_err(io_error)?;
+    let mut stdout = String::new();
+    let mut stderr = String::new();
+    output
+        .take(2_000_000)
+        .read_to_string(&mut stdout)
+        .map_err(io_error)?;
+    errors
+        .take(16_384)
+        .read_to_string(&mut stderr)
+        .map_err(io_error)?;
+    let mut has_error = false;
+    let mut open = false;
+    let mut trusted = false;
+    let mut fallback = None;
+    for raw in stdout.lines() {
+        let Ok(message) = serde_json::from_str::<Message>(raw) else {
+            continue;
+        };
+        let origin = message
+            .pos
+            .and_then(|pos| pos.line.checked_sub(1))
+            .and_then(|line| program.lines.get(line));
+        let line = origin.and_then(|origin| origin.source).unwrap_or(1);
+        let phase = origin.and_then(|origin| origin.phase);
+        if phase == Some("axioms") && message.severity == "information" {
+            trusted = approved_axioms(&message.data);
+            continue;
+        }
+        if let Some(phase) = phase
+            && phase != "axioms"
+            && message.severity == "information"
+            && message.data.contains('⊢')
+        {
+            result.states.push(ProofState {
+                line,
+                text: message.data,
+                phase,
+            });
+            continue;
+        }
+        if message.severity == "error"
+            && message.data.starts_with("unsolved goals")
+            && origin.is_some_and(|line| line.source.is_some())
+        {
+            open = true;
+            let text = message.data["unsolved goals".len()..].trim();
+            if !text.is_empty() {
+                fallback = Some(ProofState {
+                    line,
+                    text: text.to_string(),
+                    phase: "final",
+                });
+            }
+            continue;
+        }
+        let severity = match message.severity.as_str() {
+            "error" => {
+                has_error = true;
+                "error"
+            }
+            "warning" => "warning",
+            _ => continue,
+        };
+        let data = if origin.is_some_and(|origin| origin.source.is_none()) {
+            format!("Deck context: {}", message.data)
+        } else {
+            message.data
+        };
+        result
+            .diagnostics
+            .push(Diagnostic::new(line, severity, "Lean 4", data));
+    }
+    if !result
+        .states
+        .iter()
+        .any(|state| matches!(state.phase, "final" | "subgoal"))
+        && let Some(state) = fallback
+    {
+        result.states.push(state);
+    }
+    if !has_error && !open && (!status.success() || !trusted) {
+        if !status.success() && !stderr.trim().is_empty() {
+            return Err(stderr.trim().to_string());
+        }
+        has_error = true;
+        result.diagnostics.push(Diagnostic::new(
+            1,
+            "error",
+            "Lean 4",
+            "The declaration could not be certified with the supported axioms.",
+        ));
+    }
+    result.status = if has_error {
+        "error"
+    } else if open {
+        "open"
+    } else if definition {
+        "definition"
+    } else {
+        "verified"
+    };
+    if result.status == "open"
+        && !result
+            .diagnostics
+            .iter()
+            .any(|message| message.source == "Local model")
+    {
+        let last = result
+            .states
+            .iter()
+            .rev()
+            .find(|state| matches!(state.phase, "final" | "subgoal"))
+            .map_or(1, |state| state.line);
+        result.diagnostics.push(Diagnostic::new(
+            last,
+            "info",
+            "Lean 4",
+            "The proof still has an open goal.",
+        ));
+    }
+    result.states.sort_by_key(|state| state.line);
+    Ok(())
+}
+
+fn approved_axioms(message: &str) -> bool {
+    if message.ends_with("does not depend on any axioms") {
+        return true;
+    }
+    message
+        .split_once("depends on axioms: [")
+        .and_then(|(_, list)| list.strip_suffix(']'))
+        .is_some_and(|list| {
+            list.split(',')
+                .all(|axiom| matches!(axiom.trim(), "propext" | "Classical.choice" | "Quot.sound"))
+        })
+}
+
+fn io_error(error: std::io::Error) -> String {
+    error.to_string()
+}
+
+fn executable() -> PathBuf {
+    if let Some(path) = std::env::var_os("PROOFLAB_LEAN") {
+        return path.into();
+    }
+    for home in [
+        std::env::var_os("ELAN_HOME"),
+        std::env::var_os("HOME")
+            .or_else(|| std::env::var_os("USERPROFILE"))
+            .map(|home| PathBuf::from(home).join(".elan").into_os_string()),
+    ]
+    .into_iter()
+    .flatten()
+    {
+        let candidate =
+            PathBuf::from(home)
+                .join("bin")
+                .join(if cfg!(windows) { "lean.exe" } else { "lean" });
+        if candidate.is_file() {
+            return candidate;
+        }
+    }
+    "lean".into()
+}

@@ -1,0 +1,294 @@
+mod language;
+mod lean;
+mod model;
+
+use serde::{Deserialize, Serialize};
+use std::collections::{HashMap, HashSet};
+
+pub use language::lint;
+
+#[derive(Clone, Debug, Deserialize)]
+pub struct CheckRequest {
+    pub deck: String,
+    pub active: String,
+    pub proof: String,
+    #[serde(default)]
+    pub proofs: HashMap<String, String>,
+    #[serde(default)]
+    pub use_model: bool,
+}
+
+#[derive(Clone, Debug, Deserialize)]
+struct Deck {
+    entries: Vec<Entry>,
+}
+
+#[derive(Clone, Debug, Deserialize)]
+struct Entry {
+    id: String,
+    kind: String,
+    goal: Option<String>,
+    signature: Option<String>,
+    value: Option<String>,
+    #[serde(default)]
+    variables: Vec<Binder>,
+    #[serde(default)]
+    hypotheses: Vec<Binder>,
+    #[serde(default)]
+    proof: String,
+}
+
+#[derive(Clone, Debug, Deserialize)]
+struct Binder {
+    id: String,
+    #[serde(rename = "type")]
+    ty: String,
+}
+
+#[derive(Clone, Debug, Serialize)]
+pub struct Diagnostic {
+    pub line: usize,
+    pub severity: &'static str,
+    pub source: &'static str,
+    pub message: String,
+}
+
+impl Diagnostic {
+    fn new(
+        line: usize,
+        severity: &'static str,
+        source: &'static str,
+        message: impl Into<String>,
+    ) -> Self {
+        Self {
+            line,
+            severity,
+            source,
+            message: message.into(),
+        }
+    }
+}
+
+#[derive(Clone, Debug, Serialize)]
+pub struct Subgoal {
+    label: String,
+    target: String,
+    line: usize,
+    depth: usize,
+}
+
+#[derive(Debug, Serialize)]
+pub struct CheckResult {
+    status: &'static str,
+    lean: String,
+    diagnostics: Vec<Diagnostic>,
+    states: Vec<ProofState>,
+    subgoals: Vec<Subgoal>,
+    translated: usize,
+}
+
+#[derive(Debug, Serialize)]
+struct ProofState {
+    line: usize,
+    text: String,
+    phase: &'static str,
+}
+
+pub fn check(request: &CheckRequest) -> CheckResult {
+    let run = || -> Result<CheckResult, String> {
+        let mut model = model::Model::new(request.use_model);
+        let result = check_inner(request, &mut model)?;
+        let repair = model.review(&result);
+        if request.use_model
+            && let Some(feedback) = repair
+        {
+            let mut model = model::Model::new(true).with_feedback(Some(feedback));
+            let repaired = check_inner(request, &mut model)?;
+            model.review(&repaired);
+            return Ok(repaired);
+        }
+        Ok(result)
+    };
+    run().unwrap_or_else(|message| CheckResult {
+        status: "error",
+        lean: String::new(),
+        diagnostics: vec![Diagnostic::new(1, "error", "ProofScript", message)],
+        states: Vec::new(),
+        subgoals: Vec::new(),
+        translated: 0,
+    })
+}
+
+fn check_inner(request: &CheckRequest, model: &mut model::Model) -> Result<CheckResult, String> {
+    if request.deck.len() > 1_048_576 || request.proof.len() > 65_536 {
+        return Err("The deck or proof exceeds the supported size.".into());
+    }
+    let deck: Deck = toml::from_str(&request.deck).map_err(|err| err.to_string())?;
+    let mut ids = HashSet::new();
+    for entry in &deck.entries {
+        if !language::identifier(&entry.id) || !ids.insert(&entry.id) {
+            return Err(format!(
+                "Invalid or repeated entry identifier: {}",
+                entry.id
+            ));
+        }
+        if !matches!(
+            entry.kind.as_str(),
+            "definition" | "theorem" | "proposition"
+        ) {
+            return Err(format!("Unknown entry kind: {}", entry.kind));
+        }
+    }
+    let index = deck
+        .entries
+        .iter()
+        .position(|entry| entry.id == request.active)
+        .ok_or_else(|| "The selected entry is missing.".to_string())?;
+    let active = &deck.entries[index];
+    let mut program = lean::Program::new();
+    let mut diagnostics = Vec::new();
+    let mut subgoals = Vec::new();
+    let mut needed = HashSet::new();
+    if active.kind != "definition" {
+        gather_dependencies(
+            &request.proof,
+            &deck.entries[..index],
+            &request.proofs,
+            &mut needed,
+        );
+    }
+    let mut available = HashMap::new();
+    for (i, entry) in deck.entries.iter().take(index + 1).enumerate() {
+        let is_active = i == index;
+        if entry.kind == "definition" {
+            let signature = entry
+                .signature
+                .as_deref()
+                .ok_or_else(|| format!("{} needs a signature.", entry.id))?;
+            let value = entry
+                .value
+                .as_deref()
+                .ok_or_else(|| format!("{} needs a value.", entry.id))?;
+            let signature = language::term(signature)?;
+            let value = language::term(value)?;
+            let lean_name = format!("prooflab_{}", entry.id);
+            program.push(&format!("def {lean_name} {} := ({value})", signature), None);
+            available.insert(
+                entry.id.clone(),
+                language::Reference {
+                    lean: lean_name,
+                    ty: signature,
+                    kind: "definition",
+                },
+            );
+            continue;
+        }
+        if !is_active && !needed.contains(&entry.id) {
+            continue;
+        }
+        let mut scope = available.clone();
+        let mut binders = String::new();
+        let mut local = HashSet::new();
+        for (binder, kind) in entry
+            .variables
+            .iter()
+            .map(|binder| (binder, "variable"))
+            .chain(entry.hypotheses.iter().map(|binder| (binder, "hypothesis")))
+        {
+            if !language::identifier(&binder.id) || !local.insert(&binder.id) {
+                return Err(format!("Invalid or repeated binder: {}", binder.id));
+            }
+            let ty = language::term(&binder.ty)?;
+            binders.push_str(&format!(" ({} : {})", binder.id, ty));
+            scope.insert(
+                binder.id.clone(),
+                language::Reference {
+                    lean: binder.id.clone(),
+                    ty,
+                    kind,
+                },
+            );
+        }
+        let target = language::term(
+            entry
+                .goal
+                .as_deref()
+                .ok_or_else(|| format!("{} needs a goal.", entry.id))?,
+        )?;
+        program.push(
+            &format!("theorem prooflab_{}{binders} : ({target}) := by", entry.id),
+            is_active.then_some(1),
+        );
+        let source = if is_active {
+            &request.proof
+        } else {
+            request.proofs.get(&entry.id).unwrap_or(&entry.proof)
+        };
+        model.set_active(is_active);
+        let mut output = language::compile(source, scope, &target, model, is_active);
+        if !is_active && !output.diagnostics.is_empty() {
+            return Err(format!(
+                "Check the earlier proposition [{}] before using it.",
+                entry.id
+            ));
+        }
+        for line in output.lines {
+            program.push_line(line);
+        }
+        if is_active {
+            diagnostics.append(&mut output.diagnostics);
+            subgoals.append(&mut output.subgoals);
+        }
+        available.insert(
+            entry.id.clone(),
+            language::Reference {
+                lean: format!("prooflab_{}", entry.id),
+                ty: format!("{binders} : {target}"),
+                kind: "theorem",
+            },
+        );
+    }
+    program.axioms(&format!("prooflab_{}", active.id));
+    let mut result = CheckResult {
+        status: "error",
+        lean: program.display(),
+        diagnostics,
+        states: Vec::new(),
+        subgoals,
+        translated: model.translated,
+    };
+    if result
+        .diagnostics
+        .iter()
+        .any(|diagnostic| diagnostic.severity == "error")
+    {
+        return Ok(result);
+    }
+    lean::verify(program, &mut result, active.kind == "definition");
+    if result.status == "verified"
+        && result
+            .diagnostics
+            .iter()
+            .any(|message| message.source == "Local model")
+    {
+        result.status = "open";
+    }
+    Ok(result)
+}
+
+fn gather_dependencies(
+    source: &str,
+    earlier: &[Entry],
+    proofs: &HashMap<String, String>,
+    needed: &mut HashSet<String>,
+) {
+    for (i, entry) in earlier.iter().enumerate() {
+        if entry.kind != "definition"
+            && language::uses_reference(source, &entry.id)
+            && needed.insert(entry.id.clone())
+        {
+            let proof = proofs.get(&entry.id).unwrap_or(&entry.proof);
+            gather_dependencies(proof, &earlier[..i], proofs, needed);
+        }
+    }
+}

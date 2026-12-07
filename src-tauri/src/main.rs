@@ -1,6 +1,7 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
 use prooflab_kernel::{CheckRequest, CheckResult, InlineRequest};
+mod settings;
 
 #[tauri::command]
 async fn check_proof(request: CheckRequest) -> Result<CheckResult, String> {
@@ -41,10 +42,13 @@ async fn read_deck(path: String) -> Result<String, String> {
 fn main() {
     tauri::Builder::default()
         .plugin(tauri_plugin_dialog::init())
+        .plugin(tauri_plugin_store::Builder::default().build())
         .invoke_handler(tauri::generate_handler![
             check_proof,
             inline_completion,
-            read_deck
+            read_deck,
+            settings::read_display_settings,
+            settings::write_display_settings
         ])
         .run(tauri::generate_context!())
         .expect("could not start ProofLab");

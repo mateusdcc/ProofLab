@@ -12,15 +12,28 @@ mathjax.asyncLoad = (name: string) => {
   return load ? load() : Promise.reject(new Error("Unknown MathJax font range"))
 }
 RegisterHTMLHandler(browserAdaptor())
-const equations = mathjax.document(document, {
-  InputJax: new TeX({ packages: ["base", "ams"] }),
-  OutputJax: new SVG({ fontCache: "none", linebreaks: { inline: false } }),
-})
+function mathDocument(wrap: boolean) {
+  return mathjax.document(document, {
+    InputJax: new TeX({ packages: ["base", "ams"] }),
+    OutputJax: new SVG({
+      fontCache: "none", displayAlign: "left", displayOverflow: wrap ? "linebreak" : "overflow",
+      linebreaks: { inline: false },
+    }),
+  })
+}
+const equations = mathDocument(false)
+let wrappingEquations: ReturnType<typeof mathDocument> | undefined
 
 let pending: Promise<unknown> = Promise.resolve()
 
-export function renderMath(tex: string) {
-  const render = pending.then(() => equations.convertPromise(tex, { display: false }))
+export function renderMath(tex: string, layout?: { width: number; em: number }) {
+  const render = pending.then(() => {
+    if (!layout) return equations.convertPromise(tex, { display: false })
+    wrappingEquations ??= mathDocument(true)
+    return wrappingEquations.convertPromise(tex, {
+      display: true, containerWidth: layout.width, em: layout.em, ex: layout.em / 2,
+    })
+  })
   pending = render.catch(() => {})
   return render as Promise<HTMLElement>
 }

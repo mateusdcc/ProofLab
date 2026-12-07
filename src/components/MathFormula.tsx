@@ -29,22 +29,40 @@ function approximateTeX(text: string) {
   })
 }
 
-export function MathFormula({ text, latex, display = false }: { text: string; latex?: string; display?: boolean }) {
+export function MathFormula({ text, latex, display = false, wrap = false }: {
+  text: string; latex?: string; display?: boolean; wrap?: boolean
+}) {
   const host = useRef<HTMLSpanElement>(null)
   useEffect(() => {
     const element = host.current
     if (!element || !text) return
-    let disposed = false
+    let revision = 0
+    let measured = ""
     const formula = (display ? "\\displaystyle " : "") + (latex ?? approximateTeX(text))
-    void import("../mathjax").then(({ renderMath }) => renderMath(formula)).then((node) => {
-      if (disposed || node.querySelector('[data-mml-node="merror"]')) return
-      node.setAttribute("aria-hidden", "true")
-      element.replaceChildren(node)
-    }).catch(() => { /* The plain-text expression remains available. */ })
-    return () => { disposed = true }
-  }, [display, latex, text])
+    const render = () => {
+      const width = element.clientWidth
+      const em = parseFloat(getComputedStyle(element).fontSize)
+      if (wrap && (!width || !em)) return
+      const measurement = wrap ? width + ":" + em : "inline"
+      if (measured === measurement) return
+      measured = measurement
+      const ticket = ++revision
+      void import("../mathjax").then(({ renderMath }) =>
+        ticket === revision ? renderMath(formula, wrap ? { width, em } : undefined) : undefined
+      ).then((node) => {
+        if (!node || ticket !== revision || node.querySelector('[data-mml-node="merror"]')) return
+        node.setAttribute("aria-hidden", "true")
+        element.replaceChildren(node)
+        if (wrap && element.scrollWidth > width + 2) element.textContent = text
+      }).catch(() => { /* The plain-text expression remains available. */ })
+    }
+    render()
+    const observer = wrap ? new ResizeObserver(render) : undefined
+    observer?.observe(element)
+    return () => { revision++; observer?.disconnect() }
+  }, [display, latex, text, wrap])
 
-  return <span className="math-formula" role="math" aria-label={text}>
-    <span key={latex ?? text} ref={host} aria-hidden="true">{text}</span>
+  return <span className={wrap ? "math-formula math-formula-wrap" : "math-formula"} role="math" aria-label={text}>
+    <span key={(wrap ? "wrap:" : "") + (latex ?? text)} ref={host} aria-hidden="true">{text}</span>
   </span>
 }

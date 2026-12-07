@@ -7,6 +7,7 @@
   --component-gap: 7px;
   --corner: 3px;
   --row-height: 28px;
+  --guide-height: 250px;
   --section-gap: calc(var(--component-gap) * 2);
   --rail-width: 44px;
   --toolbar-height: calc(var(--row-height) + 14px);
@@ -180,6 +181,10 @@ kbd { font-size: 10px; padding: 2px 5px; line-height: 1.15; border: 1px solid va
 .math-formula { display: inline-block; max-width: 100%; }
 .math-formula mjx-container { display: inline-block; max-width: 100%; }
 .math-formula svg { max-width: 100%; }
+.math-formula-wrap, .math-formula-wrap > span { display: block; min-width: 0; }
+.math-formula-wrap > span { white-space: pre-wrap; overflow-wrap: anywhere; }
+.math-formula-wrap mjx-container[display="true"] { display: block; margin: 0; text-align: left; }
+.math-formula-wrap svg { max-width: none; }
 .proposition-status { display: flex; align-items: center; flex-wrap: wrap; gap: 6px; }
 .proof-complete, .worked-example { display: inline-flex; align-items: center; min-height: 22px; gap: 5px; font-size: 11px; font-weight: 620; white-space: nowrap; }
 .proof-complete { color: var(--good); }
@@ -207,9 +212,10 @@ kbd { font-size: 10px; padding: 2px 5px; line-height: 1.15; border: 1px solid va
 .proof-guide summary svg:first-child { color: var(--muted); }
 .proof-guide[open] summary svg:first-child { transform: rotate(90deg); }
 .proof-guide summary svg:nth-child(2) { color: var(--accent); }
-.proof-guide-content { max-height: min(24vh, 120px); overflow: auto; padding: 0 var(--panel-padding) var(--component-gap); color: var(--soft); font-size: 12px; line-height: 1.6; }
+.proof-guide-content { max-height: min(43vh, var(--guide-height)); overflow: auto; padding: 0 var(--panel-padding) var(--component-gap); color: var(--soft); font-size: 13px; line-height: 1.65; }
 .proof-guide-content p { margin: 0; }
-.proof-guide-content p + p { margin-top: 7px; }
+.proof-guide-content p + p { margin-top: 10px; }
+.proof-guide-content strong { color: var(--text); font-weight: 670; }
 .proof-guide-content code { background: var(--editor); color: var(--text); border-radius: var(--corner); padding: 1px 3px; overflow-wrap: anywhere; }
 .proof-editor { flex: 1; min-height: 0; display: flex; }
 .cm-editor { background: var(--editor); color: var(--text); width: 100%; min-width: 0; }
@@ -438,3 +444,7 @@ kbd { font-size: 10px; padding: 2px 5px; line-height: 1.15; border: 1px solid va
 .appearance-slider { display: grid; grid-template-columns: 1fr auto; align-items: center; gap: 4px var(--component-gap); color: var(--soft); }
 .appearance-slider output { font: 11px var(--mono); color: var(--muted); }
 .appearance-slider input { grid-column: 1 / -1; width: 100%; margin: 2px 0; accent-color: var(--accent); }
+.settings-sections { height: calc(var(--row-height) + 6px); }
+.settings-checkbox { display: flex; align-items: center; gap: var(--component-gap); color: var(--soft); }
+.settings-checkbox input { margin: 0; accent-color: var(--accent); }
+.settings-error { color: var(--bad); margin: 0 var(--panel-padding) var(--component-gap); }

@@ -14,6 +14,7 @@ type ProofViewProps = {
   inspection: ReturnType<typeof inspectProof>
   result: CheckResult | null
   lean: string
+  wrapTargets: boolean
   step?: StepTrace
   tab: string
   pane: RefObject<HTMLElement | null>
@@ -61,7 +62,7 @@ function StepTracePanel({ step }: { step: StepTrace }) {
   </details>
 }
 
-export function ProofView({ deck, entry, inspection, result, lean, step, tab, pane, scrollTop, onTabChange, subgoals, verified, checking, reveal, openDoc, close }: ProofViewProps) {
+export function ProofView({ deck, entry, inspection, result, lean, wrapTargets, step, tab, pane, scrollTop, onTabChange, subgoals, verified, checking, reveal, openDoc, close }: ProofViewProps) {
   const [copied, setCopied] = useState(false)
   useLayoutEffect(() => {
     const frame = window.requestAnimationFrame(() => {
@@ -118,13 +119,13 @@ export function ProofView({ deck, entry, inspection, result, lean, step, tab, pa
         </div>
         {!!result?.translated && <div className="translation-note">{result.translated} translated {result.translated === 1 ? "step" : "steps"}</div>}
         {isDefinition && <section className="inspector-target">
-          <h3>Definition</h3><MathFormula text={entry.value ?? ""} />
+          <h3>Definition</h3><MathFormula text={entry.value ?? ""} wrap={wrapTargets} />
         </section>}
         {closed && <div className="viewer-empty"><Check size={16} /> No remaining goals.</div>}
         {!isDefinition && !closed && <>
           <section className="inspector-target">
             <h3>{result?.status === "verified" && current ? "Before line " + current.line : "Target"}{selected && <code>{selected.label}</code>}</h3>
-            <MathFormula text={"⊢ " + (target ?? "")} />
+            <MathFormula text={"⊢ " + (target ?? "")} wrap={wrapTargets} />
           </section>
           <details className="inspector-disclosure" open>
             <summary><ChevronRight size={14} /> Local context <small>{context.length}</small></summary>
@@ -134,7 +135,7 @@ export function ProofView({ deck, entry, inspection, result, lean, step, tab, pa
             <summary><ChevronRight size={14} /> Other goals <small>{goals.length - 1}</small></summary>
             <div className="inspector-other-goals">{goals.slice(1).map((goal, index) => <section key={index}>
               <h3>{goal.name || "Goal " + (index + 2)}</h3>
-              <MathFormula text={"⊢ " + goal.target} />
+              <MathFormula text={"⊢ " + goal.target} wrap={wrapTargets} />
               {(goal.context.length !== context.length || goal.context.some((binding, i) => binding.id !== context[i]?.id || binding.type !== context[i]?.type)) && <ContextList context={goal.context} open={openBinding} />}
             </section>)}</div>
           </details>}

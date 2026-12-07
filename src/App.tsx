@@ -19,6 +19,8 @@ import { Button, CommandDialog, CommandGroup, CommandItem, Tabs } from "./compon
 type Theme = "Graphite" | "Midnight" | "Paper"
 type Palette = "commands" | "symbols" | "themes" | "language" | "docs" | null
 type Session = { proofs: Proofs; verified: string[]; active?: string }
+type ProofPosition = { line: number; column: number }
+type GoalTrace = { source: string; result: CheckResult; position?: ProofPosition }
 
 const blankSession: Session = { proofs: {}, verified: [] }
 const noDiagnostics: CheckResult["diagnostics"] = []
@@ -90,6 +92,7 @@ function App() {
   const [inspected, setInspected] = useState({ line: 1, column: 1 })
   const [checking, setChecking] = useState(false)
   const [result, setResult] = useState<CheckResult | null>(null)
+  const [goalTrace, setGoalTrace] = useState<GoalTrace | null>(null)
   const editor = useRef<EditorApi | null>(null)
   const fileInput = useRef<HTMLInputElement>(null)
   const saveError = useLocalSave(`prooflab.session.${deck.key}`, session)
@@ -105,6 +108,9 @@ function App() {
   const diagnostics = result?.diagnostics ?? noDiagnostics
   const subgoals = useMemo(() => result?.subgoals ?? previewSubgoals(source), [result, source])
   const activeSubgoals = subgoalPath(source, subgoals, inspected.line)
+  const goalPosition = goalTrace?.position ?? inspected
+  const inspection = inspectProof(entry, goalTrace?.source ?? source, goalTrace?.result.subgoals ?? subgoals,
+    goalTrace?.result ?? result, goalPosition.line, goalPosition.column)
   const isDefinition = entry.kind === "definition"
   const complete = result?.status === "verified"
   const exercises = deck.entries.filter((item) => item.kind !== "definition" && !item.worked)
@@ -173,6 +179,7 @@ function App() {
         const checked = await checkProof(deck, entry, source, session.proofs, useModel)
         if (job !== latestJob.current) return
         setResult(checked)
+        if (checked.states.length) setGoalTrace({ source, result: checked })
         if (checked.status === "verified") {
           setSession((current) => current.verified.includes(entry.id) ? current : { ...current, verified: [...current.verified, entry.id] })
         } else if (checked.status === "error" || checked.status === "open") {
@@ -200,6 +207,7 @@ function App() {
     latestJob.current++
     setNotice("")
     setResult(null)
+    setGoalTrace(null)
     setCursor({ line: 1, column: 1 })
     setInspected({ line: 1, column: 1 })
     setSession((current) => ({ ...current, active: item.id }))
@@ -211,6 +219,8 @@ function App() {
     latestJob.current++
     setChecking(true)
     setResult(null)
+    // Keep the caret and Lean trace aligned to the same draft while checking the edit.
+    setGoalTrace((trace) => trace && !trace.position ? { ...trace, position: inspected } : trace)
     setSession((current) => ({
       ...current,
       proofs: { ...current.proofs, [entry.id]: text },
@@ -228,6 +238,7 @@ function App() {
       setSession({ ...saved, active: saved.active ?? opened.entries[0].id })
       setCollapsed([])
       setResult(null)
+      setGoalTrace(null)
       setNotice("")
       try {
         localStorage.setItem("prooflab.deck", JSON.stringify({
@@ -405,7 +416,9 @@ function App() {
         </Tabs>
       </main>
 
-      {viewerOpen && <ProofView deck={deck} verified={session.verified} openDoc={openDoc} entry={entry} text={source} line={inspected.line} column={inspected.column} result={result} subgoals={subgoals} checking={checking} reveal={reveal} close={() => setViewerOpen(false)} />}
+      {viewerOpen && <ProofView deck={deck} verified={session.verified} openDoc={openDoc} entry={entry}
+        inspection={inspection} result={result} lean={result?.lean || goalTrace?.result.lean || ""}
+        subgoals={subgoals} checking={checking} reveal={reveal} close={() => setViewerOpen(false)} />}
     </div>
 
     <footer className="statusbar">

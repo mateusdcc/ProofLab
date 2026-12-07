@@ -3,7 +3,7 @@ import { useState } from "react"
 import { MathFormula } from "./MathFormula"
 import { Button, Tabs, TabsContent, TabsList, TabsTrigger } from "./ui/workspace"
 import { readableMath, type Binder, type CheckResult, type Deck, type Diagnostic, type Entry, type Subgoal } from "../deck"
-import { inspectProof } from "../proofState"
+import type { inspectProof } from "../proofState"
 import { bindingReference } from "../proofSymbols"
 import type { ReferenceDoc } from "../proofReference"
 import { InspectorCatalog } from "./InspectorCatalog"
@@ -11,10 +11,9 @@ import { InspectorCatalog } from "./InspectorCatalog"
 type ProofViewProps = {
   deck: Deck
   entry: Entry
-  text: string
-  line: number
-  column: number
+  inspection: ReturnType<typeof inspectProof>
   result: CheckResult | null
+  lean: string
   subgoals: Subgoal[]
   verified: readonly string[]
   checking: boolean
@@ -31,10 +30,10 @@ function ContextList({ context, open }: { context: Binder[]; open: (binder: Bind
   </button>)}</div>
 }
 
-export function ProofView({ deck, entry, text, line, column, result, subgoals, verified, checking, reveal, openDoc, close }: ProofViewProps) {
+export function ProofView({ deck, entry, inspection, result, lean, subgoals, verified, checking, reveal, openDoc, close }: ProofViewProps) {
   const [tab, setTab] = useState("state")
   const [copied, setCopied] = useState(false)
-  const { selected, current, goals, declared, closed } = inspectProof(entry, text, subgoals, result, line, column)
+  const { selected, current, goals, declared, closed } = inspection
   const activeGoal = goals[0]
   const context = closed ? declared : activeGoal?.context ?? declared
   const target = activeGoal?.target ?? selected?.target ?? entry.goal
@@ -49,9 +48,9 @@ export function ProofView({ deck, entry, text, line, column, result, subgoals, v
   function openBinding(binder: Binder) { openDoc(bindingReference(deck.key, entry, binder, subgoals)) }
 
   async function copyLean() {
-    if (!result?.lean) return
+    if (!lean) return
     try {
-      await navigator.clipboard.writeText(result.lean)
+      await navigator.clipboard.writeText(lean)
       setCopied(true)
       window.setTimeout(() => setCopied(false), 1200)
     } catch {
@@ -105,7 +104,7 @@ export function ProofView({ deck, entry, text, line, column, result, subgoals, v
         {!isDefinition && subgoals.length > 0 && <details className="inspector-disclosure">
           <summary><ChevronRight size={14} /> Proof outline <small>{subgoals.length}</small></summary>
           <div className="outline-tree">
-            {subgoals.map((goal) => <button key={goal.line} className={selected?.line === goal.line ? "active" : ""}
+            {subgoals.map((goal) => <button key={goal.line} className={selected?.line === goal.line && selected.label === goal.label ? "active" : ""}
               style={{ paddingLeft: 9 + (goal.depth - 1) * 13 }} onClick={() => reveal(goal.line)}>
               <CornerDownRight size={13} /><code>{goal.label}</code><span>{readableMath(goal.target)}</span>
             </button>)}
@@ -117,11 +116,11 @@ export function ProofView({ deck, entry, text, line, column, result, subgoals, v
       </TabsContent>)}
       <TabsContent value="lean" className="proof-scroll lean-output">
         <div className="lean-output-heading"><span><CodeXml size={14} /> Generated Lean</span>
-          <Button className="icon-button copy-button" title="Copy generated Lean" aria-label="Copy generated Lean" disabled={!result?.lean} onClick={() => void copyLean()}>
+          <Button className="icon-button copy-button" title="Copy generated Lean" aria-label="Copy generated Lean" disabled={!lean} onClick={() => void copyLean()}>
             {copied ? <Check size={14} /> : <Clipboard size={14} />}
           </Button>
         </div>
-        <pre>{result?.lean || (checking ? "Generating Lean…" : "Check the proof to see its Lean source.")}</pre>
+        <pre>{lean || (checking ? "Generating Lean…" : "Check the proof to see its Lean source.")}</pre>
       </TabsContent>
     </Tabs>
   </aside>

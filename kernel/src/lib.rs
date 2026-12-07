@@ -1,3 +1,4 @@
+mod inline;
 mod language;
 mod lean;
 mod model;
@@ -5,6 +6,7 @@ mod model;
 use serde::{Deserialize, Serialize};
 use std::collections::{HashMap, HashSet};
 
+pub use inline::{InlineRequest, inline_completion};
 pub use language::lint;
 
 #[derive(Clone, Debug, Deserialize)]
@@ -90,6 +92,7 @@ pub struct CheckResult {
 #[derive(Debug, Serialize)]
 struct ProofState {
     line: usize,
+    depth: usize,
     text: String,
     phase: &'static str,
 }

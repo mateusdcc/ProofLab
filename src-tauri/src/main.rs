@@ -1,10 +1,17 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
-use prooflab_kernel::{CheckRequest, CheckResult};
+use prooflab_kernel::{CheckRequest, CheckResult, InlineRequest};
 
 #[tauri::command]
 async fn check_proof(request: CheckRequest) -> Result<CheckResult, String> {
     tauri::async_runtime::spawn_blocking(move || prooflab_kernel::check(&request))
+        .await
+        .map_err(|error| error.to_string())
+}
+
+#[tauri::command]
+async fn inline_completion(request: InlineRequest) -> Result<Option<String>, String> {
+    tauri::async_runtime::spawn_blocking(move || prooflab_kernel::inline_completion(request))
         .await
         .map_err(|error| error.to_string())
 }
@@ -34,7 +41,11 @@ async fn read_deck(path: String) -> Result<String, String> {
 fn main() {
     tauri::Builder::default()
         .plugin(tauri_plugin_dialog::init())
-        .invoke_handler(tauri::generate_handler![check_proof, read_deck])
+        .invoke_handler(tauri::generate_handler![
+            check_proof,
+            inline_completion,
+            read_deck
+        ])
         .run(tauri::generate_context!())
         .expect("could not start ProofLab");
 }

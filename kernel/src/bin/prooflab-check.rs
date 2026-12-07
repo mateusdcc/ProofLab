@@ -1,5 +1,12 @@
 fn main() -> Result<(), Box<dyn std::error::Error>> {
-    let request = serde_json::from_reader(std::io::stdin().lock())?;
-    serde_json::to_writer(std::io::stdout().lock(), &prooflab_kernel::check(&request))?;
+    let input = std::io::stdin().lock();
+    let output = std::io::stdout().lock();
+    if std::env::args().nth(1).as_deref() == Some("--inline") {
+        let request = serde_json::from_reader(input)?;
+        serde_json::to_writer(output, &prooflab_kernel::inline_completion(request))?;
+    } else {
+        let request = serde_json::from_reader(input)?;
+        serde_json::to_writer(output, &prooflab_kernel::check(&request))?;
+    }
     Ok(())
 }

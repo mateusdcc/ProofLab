@@ -27,6 +27,10 @@ static THEREFORE: LazyLock<Regex> =
 static WITH_REFERENCE: LazyLock<Regex> = LazyLock::new(|| {
     Regex::new(r"(?i)^(use|exact|apply|rewrite|unfold) \[([A-Za-z][A-Za-z0-9_]*)\]$").unwrap()
 });
+static TAKE_APART: LazyLock<Regex> = LazyLock::new(|| {
+    Regex::new(r"(?i)^take \[([A-Za-z][A-Za-z0-9_]*)\] apart as ([A-Za-z][A-Za-z0-9_]*),\s*([A-Za-z][A-Za-z0-9_]*)$").unwrap()
+});
+
 static INTRODUCE: LazyLock<Regex> =
     LazyLock::new(|| Regex::new(r"(?i)^introduce ([A-Za-z][A-Za-z0-9_]*)$").unwrap());
 
@@ -399,6 +403,32 @@ fn statement(
         );
         return Ok(format!("intro {label}"));
     }
+    if let Some(capture) = TAKE_APART.captures(text) {
+        let reference = resolve(frame, &capture[1], lint_only)?;
+        let (left, right) = (&capture[2], &capture[3]);
+        if left == right
+            || [left, right]
+                .iter()
+                .any(|label| !identifier(label) || frame.references.contains_key(*label))
+        {
+            return Err(syntax("Choose two new names for the parts."));
+        }
+        frame.references.remove(&capture[1]);
+        for label in [left, right] {
+            frame.references.insert(
+                label.into(),
+                Reference {
+                    lean: label.into(),
+                    ty: String::new(),
+                    kind: "introduced",
+                },
+            );
+        }
+        return Ok(format!("rcases {} with ⟨{left}, {right}⟩", reference.lean));
+    }
+    if text.eq_ignore_ascii_case("left") || text.eq_ignore_ascii_case("right") {
+        return Ok(text.to_ascii_lowercase());
+    }
     if let Some(witness) = after(text, "witness ") {
         return Ok(format!("refine ⟨{}, ?_⟩", term(witness).map_err(syntax)?));
     }
@@ -409,7 +439,7 @@ fn statement(
         return technique(cue, &[], frame, model, lint_only, line);
     }
     Err(syntax(
-        "Start with From, To show, Therefore, Use, Apply, Rewrite, Unfold, Introduce, Witness, Split, or By.",
+        "Start with From, To show, Therefore, Use, Apply, Rewrite, Unfold, Introduce, Take, Witness, Split, Left, Right, or By.",
     ))
 }
 
@@ -463,6 +493,7 @@ fn technique(
         "algebraically" | "arithmetically" | "arithmetic" | "algebra" => return Ok("grind".into()),
         "integer arithmetic" => return Ok("omega".into()),
         "reflexivity" | "reflexively" => return Ok("rfl".into()),
+        "square nonnegativity" => return Ok("exact Int.sq_nonneg _".into()),
         "assumption" => return Ok("assumption".into()),
         "simplification" => return Ok("simp_all".into()),
         "decide" => return Ok("decide".into()),

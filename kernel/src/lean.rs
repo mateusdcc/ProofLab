@@ -131,6 +131,9 @@ fn run(program: Program, result: &mut CheckResult, definition: bool) -> Result<(
             .and_then(|line| program.lines.get(line));
         let line = origin.and_then(|origin| origin.source).unwrap_or(1);
         let phase = origin.and_then(|origin| origin.phase);
+        let depth = origin.map_or(1, |origin| {
+            (origin.lean.len() - origin.lean.trim_start().len()) / 2
+        });
         if phase == Some("axioms") && message.severity == "information" {
             trusted = approved_axioms(&message.data);
             continue;
@@ -142,6 +145,7 @@ fn run(program: Program, result: &mut CheckResult, definition: bool) -> Result<(
         {
             result.states.push(ProofState {
                 line,
+                depth,
                 text: message.data,
                 phase,
             });
@@ -156,6 +160,7 @@ fn run(program: Program, result: &mut CheckResult, definition: bool) -> Result<(
             if !text.is_empty() {
                 fallback = Some(ProofState {
                     line,
+                    depth: 1,
                     text: text.to_string(),
                     phase: "final",
                 });

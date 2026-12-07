@@ -1,5 +1,5 @@
 import { AlertCircle, AlertTriangle, Check, ChevronRight, Clipboard, CodeXml, CornerDownRight, GitBranch, Info, PanelRightClose, Terminal, X } from "lucide-react"
-import { useState } from "react"
+import { useLayoutEffect, useState, type RefObject } from "react"
 import { MathFormula } from "./MathFormula"
 import { Button, Tabs, TabsContent, TabsList, TabsTrigger } from "./ui/workspace"
 import { readableMath, type Binder, type CheckResult, type Deck, type Diagnostic, type Entry, type Subgoal } from "../deck"
@@ -14,12 +14,21 @@ type ProofViewProps = {
   inspection: ReturnType<typeof inspectProof>
   result: CheckResult | null
   lean: string
+  tab: string
+  pane: RefObject<HTMLElement | null>
+  scrollTop: number
+  onTabChange: (tab: string) => void
   subgoals: Subgoal[]
   verified: readonly string[]
   checking: boolean
   reveal: (line: number) => void
   openDoc: (doc: ReferenceDoc) => void
   close: () => void
+}
+
+export function inspectorScrollContainer(pane: HTMLElement | null) {
+  const panel = pane?.querySelector<HTMLElement>('[role="tabpanel"][data-state="active"]')
+  return panel?.querySelector<HTMLElement>(".inspector-catalog-list") ?? panel
 }
 
 function ContextList({ context, open }: { context: Binder[]; open: (binder: Binder) => void }) {
@@ -30,9 +39,16 @@ function ContextList({ context, open }: { context: Binder[]; open: (binder: Bind
   </button>)}</div>
 }
 
-export function ProofView({ deck, entry, inspection, result, lean, subgoals, verified, checking, reveal, openDoc, close }: ProofViewProps) {
-  const [tab, setTab] = useState("state")
+export function ProofView({ deck, entry, inspection, result, lean, tab, pane, scrollTop, onTabChange, subgoals, verified, checking, reveal, openDoc, close }: ProofViewProps) {
   const [copied, setCopied] = useState(false)
+  useLayoutEffect(() => {
+    const frame = window.requestAnimationFrame(() => {
+      const container = inspectorScrollContainer(pane.current)
+      if (container) container.scrollTop = scrollTop
+    })
+    return () => window.cancelAnimationFrame(frame)
+  }, [deck.key, entry.id, tab, pane, scrollTop])
+
   const { selected, current, goals, declared, closed } = inspection
   const activeGoal = goals[0]
   const context = closed ? declared : activeGoal?.context ?? declared
@@ -58,12 +74,12 @@ export function ProofView({ deck, entry, inspection, result, lean, subgoals, ver
     }
   }
 
-  return <aside className="proof-pane" aria-label="Lean proof viewer">
+  return <aside ref={pane} className="proof-pane" aria-label="Lean proof viewer">
     <div className="panel-heading">
       <span>Inspector</span>
       <Button className="icon-button" title="Hide inspector" aria-label="Hide proof viewer" onClick={close}><PanelRightClose size={15} /></Button>
     </div>
-    <Tabs value={tab} onValueChange={setTab} className="proof-tabs">
+    <Tabs value={tab} onValueChange={onTabChange} className="proof-tabs">
       <TabsList className="proof-tab-list" aria-label="Inspector views">
         <TabsTrigger value="state">Goals</TabsTrigger>
         <TabsTrigger value="symbols">Symbols</TabsTrigger>

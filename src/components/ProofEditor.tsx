@@ -39,7 +39,7 @@ export type EditorApi = { jump: (line: number) => void; insert: (text: string) =
 
 type Props = {
   text: string
-  initialLine: number
+  initialCursor: { line: number; column: number }
   references: string[]
   diagnostics: Diagnostic[]
   onEdit: (text: string) => void
@@ -153,13 +153,14 @@ export default function ProofEditor(props: Props) {
     window.addEventListener("keyup", finishExtend)
     window.addEventListener("blur", leaveWindow)
 
-    function jump(line: number, focus = true) {
+    function jump(line: number, focus = true, column?: number) {
       const location = view.state.doc.line(Math.max(1, Math.min(line, view.state.doc.lines)))
-      view.dispatch({ selection: { anchor: location.from + (location.text.match(/^ */)?.[0].length ?? 0) }, scrollIntoView: true })
+      const offset = column === undefined ? location.text.match(/^ */)?.[0].length ?? 0 : Math.min(column - 1, location.length)
+      view.dispatch({ selection: { anchor: location.from + offset }, scrollIntoView: true })
       if (focus) view.focus()
       reportCursor(view)
     }
-    jump(current.current.initialLine, false)
+    jump(current.current.initialCursor.line, false, current.current.initialCursor.column)
     current.current.onReady({
       jump,
       insert: (text) => {

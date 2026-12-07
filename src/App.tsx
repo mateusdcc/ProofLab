@@ -8,7 +8,7 @@ import {
 import { checkProof, naturalNumbersDeck, openDeckSource, previousFoundationsKey, starterDeck, stored, suggestProofLine, type CheckResult, type Deck, type Entry, type Proofs } from "./deck"
 import { MathFormula } from "./components/MathFormula"
 import ProofEditor, { type EditorApi } from "./components/ProofEditor"
-import { Problems, ProofView } from "./components/ProofPanels"
+import { inspectorScrollContainer, Problems, ProofView } from "./components/ProofPanels"
 import { inspectProof, previewSubgoals, proofBeforeLine, subgoalPath } from "./proofState"
 import { bindingReference, entryReference, unknownReference } from "./proofSymbols"
 import { referenceGroups, referenceTopics, type ReferenceDoc } from "./proofReference"
@@ -20,6 +20,14 @@ type Theme = "Graphite" | "Midnight" | "Paper"
 type Palette = "commands" | "symbols" | "themes" | "language" | "docs" | null
 type Session = { proofs: Proofs; verified: string[]; active?: string }
 type GoalTrace = { source: string; result: CheckResult; previous?: ReturnType<typeof inspectProof> }
+type InspectorSnapshot = {
+  source: string
+  result: CheckResult | null
+  goalTrace: GoalTrace | null
+  cursor: { line: number; column: number }
+  inspectedLine: number
+  tab: string
+}
 
 const blankSession: Session = { proofs: {}, verified: [] }
 const noDiagnostics: CheckResult["diagnostics"] = []
@@ -48,6 +56,20 @@ function initialEntry(deck: Deck, session: Session) {
   return deck.entries.find((entry) => entry.id === session.active)
     ?? (deck.key === starterDeck.key ? deck.entries.find((entry) => entry.id === sampleId) : deck.entries[0])
     ?? deck.entries[0]
+}
+
+function proofSource(entry: Entry, session: Session) {
+  return (Object.hasOwn(session.proofs, entry.id) ? session.proofs[entry.id] : entry.proof) ?? ""
+}
+
+function initialCursor(deck: Deck, entry: Entry, source: string) {
+  const line = entry.id === sampleId && deck.key === starterDeck.key && source === entry.proof ? 6 : 1
+  const indent = source.split("\n")[line - 1]?.match(/^ */)?.[0].length ?? 0
+  return { line, column: indent + 1 }
+}
+
+function inspectorKey(deck: Deck, entry: Entry) {
+  return `${deck.key}:${entry.id}`
 }
 
 function useLocalSave(key: string, value: unknown) {
@@ -87,8 +109,12 @@ function App() {
   const [problemsOpen, setProblemsOpen] = useState(true)
   const [notice, setNotice] = useState("")
   const [collapsed, setCollapsed] = useState<string[]>([])
-  const [cursor, setCursor] = useState({ line: 1, column: 1 })
-  const [inspectedLine, setInspectedLine] = useState(1)
+  const [cursor, setCursor] = useState(() => {
+    const entry = initialEntry(deck, session)
+    return initialCursor(deck, entry, proofSource(entry, session))
+  })
+  const [inspectedLine, setInspectedLine] = useState(cursor.line)
+  const [inspectorTab, setInspectorTab] = useState("state")
   const [checking, setChecking] = useState(false)
   const [result, setResult] = useState<CheckResult | null>(null)
   const [goalTrace, setGoalTrace] = useState<GoalTrace | null>(null)
@@ -98,9 +124,14 @@ function App() {
   const scheduledCheck = useRef<number | undefined>(undefined)
   const latestJob = useRef(0)
   const inFlight = useRef<Promise<void> | null>(null)
+  const inspectorCache = useRef(new Map<string, InspectorSnapshot>())
+  const inspectorPane = useRef<HTMLElement>(null)
+  const inspectorScroll = useRef(new Map<string, number>())
 
   const entry = initialEntry(deck, session)
-  const source = (Object.hasOwn(session.proofs, entry.id) ? session.proofs[entry.id] : entry.proof) ?? ""
+  const source = proofSource(entry, session)
+  const cacheKey = inspectorKey(deck, entry)
+  const inspectorTabKey = `${cacheKey}:${inspectorTab}`
   const position = deck.entries.indexOf(entry)
   const next = deck.entries.slice(position + 1).find((item) => item.kind !== "definition")
   const previous = position > 0 ? deck.entries[position - 1] : undefined
@@ -123,6 +154,8 @@ function App() {
   }, [theme])
 
   useEffect(() => {
+    const cached = inspectorCache.current.get(cacheKey)
+    if (cached?.source === source && cached.result) return
     latestJob.current++
     setResult(null)
     setChecking(true)
@@ -218,16 +251,40 @@ function App() {
     inFlight.current = request
   }
 
+  function rememberInspectorScroll() {
+    const container = inspectorScrollContainer(inspectorPane.current)
+    if (container) inspectorScroll.current.set(inspectorTabKey, container.scrollTop)
+  }
+
+  function rememberInspector() {
+    rememberInspectorScroll()
+    inspectorCache.current.set(cacheKey, {
+      source, result: result?.status === "unavailable" ? null : result, goalTrace, cursor,
+      inspectedLine, tab: inspectorTab,
+    })
+  }
+
+  function restoreInspector(nextDeck: Deck, nextEntry: Entry, nextSession: Session) {
+    const nextSource = proofSource(nextEntry, nextSession)
+    const cached = inspectorCache.current.get(inspectorKey(nextDeck, nextEntry))
+    const saved = cached?.source === nextSource ? cached : undefined
+    const position = saved?.cursor ?? initialCursor(nextDeck, nextEntry, nextSource)
+    setResult(saved?.result ?? null)
+    setGoalTrace(saved?.goalTrace ?? null)
+    setChecking(!saved?.result)
+    setCursor(position)
+    setInspectedLine(saved?.inspectedLine ?? position.line)
+    setInspectorTab(saved?.tab ?? "state")
+  }
+
   function select(item: Entry) {
     setActiveTab("proof")
     setPalette(null)
     if (item.id === entry.id) return
     latestJob.current++
+    rememberInspector()
+    restoreInspector(deck, item, session)
     setNotice("")
-    setResult(null)
-    setGoalTrace(null)
-    setCursor({ line: 1, column: 1 })
-    setInspectedLine(1)
     setSession((current) => ({ ...current, active: item.id }))
     if (window.innerWidth < 1000) setNavigatorOpen(false)
   }
@@ -237,6 +294,13 @@ function App() {
     latestJob.current++
     setChecking(true)
     setResult(null)
+    inspectorCache.current.delete(cacheKey)
+    // Later propositions can depend on this draft. Preserve their cursor and tab while dropping checks.
+    for (const later of deck.entries.slice(position + 1)) {
+      const key = inspectorKey(deck, later)
+      const cached = inspectorCache.current.get(key)
+      if (cached) inspectorCache.current.set(key, { ...cached, result: null, goalTrace: null })
+    }
     // Keep the displayed goal until Lean has checked the prefix for the next line.
     setGoalTrace((trace) => trace && checkedPrefix ? { ...trace, previous: inspection } : trace)
     setSession((current) => ({
@@ -250,14 +314,14 @@ function App() {
     try {
       const opened = openDeckSource(text, filename)
       const saved = getSession(opened)
+      const selected = opened.entries.find((item) => item.id === saved.active) ?? opened.entries[0]
       latestJob.current++
+      rememberInspector()
+      restoreInspector(opened, selected, saved)
       setDeck(opened)
       setActiveTab("proof")
-      setSession({ ...saved, active: saved.active ?? opened.entries[0].id })
+      setSession({ ...saved, active: selected.id })
       setCollapsed([])
-      setResult(null)
-      setGoalTrace(null)
-      setInspectedLine(1)
       setNotice("")
       try {
         localStorage.setItem("prooflab.deck", JSON.stringify({
@@ -424,7 +488,7 @@ function App() {
                 <div className="editor-heading"><span><Braces size={14} /> ProofScript</span><Button onClick={() => setPalette("docs")} title="ProofScript documentation" className="reference-launch"><CircleHelp size={13} /><span>Reference</span></Button></div>
                 {entry.guidance?.trim() && <ProofGuide key={`guide:${deck.key}:${entry.id}`} text={entry.guidance} />}
                 <ProofEditor key={`${deck.key}:${entry.id}`} text={source} references={references} diagnostics={diagnostics}
-                  initialLine={entry.id === sampleId && deck.key === starterDeck.key && source === entry.proof ? 6 : 1}
+                  initialCursor={cursor}
                   onEdit={edit} onCursor={(line, column) => setCursor({ line, column })} onInspect={setInspectedLine}
                   suggest={(earlier, indent, following) => suggestProofLine(deck, entry, earlier, session.proofs, indent, following)}
                   resolveReference={resolveReference} openDoc={openDoc} onReady={(api) => { editor.current = api }} />
@@ -437,7 +501,10 @@ function App() {
 
       {viewerOpen && <ProofView deck={deck} verified={session.verified} openDoc={openDoc} entry={entry}
         inspection={inspection} result={result} lean={result?.lean || goalTrace?.result.lean || ""}
-        subgoals={subgoals} checking={checking} reveal={reveal} close={() => setViewerOpen(false)} />}
+        tab={inspectorTab} pane={inspectorPane} scrollTop={inspectorScroll.current.get(inspectorTabKey) ?? 0}
+        onTabChange={(tab) => { rememberInspectorScroll(); setInspectorTab(tab) }}
+        subgoals={subgoals} checking={checking} reveal={reveal}
+        close={() => { rememberInspectorScroll(); setViewerOpen(false) }} />}
     </div>
 
     <footer className="statusbar">

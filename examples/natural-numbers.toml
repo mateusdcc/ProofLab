@@ -1,0 +1,729 @@
+# Guided exercises. Entries are listed in teaching order.
+title = "Natural Numbers"
+
+[[entries]]
+id = "same_number"
+section = "First proof steps"
+kind = "proposition"
+title = "Start with reflexivity"
+statement = "3 = 3"
+goal = "(3 : Nat) = 3"
+guidance = '''
+A proposition is a statement to prove. The header shows yours, and the Goals tab shows what Lean currently needs. Here both sides of `=` are the same natural number. `Nat` means the counting numbers starting at zero.
+
+Try `By reflexivity.` in the blank editor. The period ends the step. When Lean verifies it, use Next proposition.
+'''
+
+[[entries]]
+id = "closed_calculation"
+section = "First proof steps"
+kind = "proposition"
+title = "Compute with natural numbers"
+statement = "(2 ^ 3 + 5) % 4 = 1"
+goal = "((2 : Nat) ^ 3 + 5) % 4 = 1"
+latex = "(2^3+5)\\bmod 4=1"
+guidance = '''
+Read `^` as a power, `+` as addition, and `%` as remainder. Parentheses make the power and addition happen before the remainder is taken. What is the remainder of 13 divided by 4?
+
+`By decide.` asks Lean to compute the truth of a concrete, decidable goal. Use it to check your calculation.
+'''
+
+[[entries]]
+id = "closed_order"
+section = "First proof steps"
+kind = "proposition"
+title = "Division, subtraction, and order"
+statement = "(7 / 2 − 5) ≤ 1"
+goal = "((7 : Nat) / 2 - 5) ≤ 1"
+latex = "\\left(\\left\\lfloor 7/2\\right\\rfloor-5\\right)\\le 1"
+guidance = '''
+For natural numbers, `/` gives the whole-number quotient, and `-` stops at zero. Work out the two operations in order. `≤` means “less than or equal to.” You can also type `<=`.
+
+The entire inequality has concrete numbers, so the same method as in the previous exercise works.
+'''
+
+[[entries]]
+id = "cite_assumption"
+section = "First proof steps"
+kind = "proposition"
+title = "Use what you already know"
+statement = "a = b"
+goal = "a = b"
+variables = [{ id = "a", type = "Nat" }, { id = "b", type = "Nat" }]
+hypotheses = [{ id = "H1", type = "a = b" }]
+guidance = '''
+The deck gives you a local fact called `[H1]`. Hover it in the editor or look under Symbols to read its type. Use brackets whenever you cite a named fact.
+
+`Use [name].` closes a goal that matches the cited fact. `Exact [name].` does the same thing. `By assumption.` searches the local facts for a match. Try one of the three.
+'''
+
+[[entries]]
+id = "simplify_zero"
+section = "First proof steps"
+kind = "proposition"
+title = "Simplify standard addition"
+statement = "0 + n = n"
+goal = "0 + n = n"
+variables = [{ id = "n", type = "Nat" }]
+guidance = '''
+When a familiar expression has redundant parts, `By simplification.` asks Lean to use its built-in simplification rules. Here the built-in natural-number addition has a rule for adding zero on the left. Later you will prove the corresponding rule for a new addition operation.
+'''
+
+[[entries]]
+id = "arithmetic_products"
+section = "First proof steps"
+kind = "proposition"
+title = "Normalize a symbolic calculation"
+statement = "2 * (n + 3) = 2 * n + 6"
+goal = "2 * (n + 3) = 2 * n + 6"
+latex = "2(n+3)=2n+6"
+variables = [{ id = "n", type = "Nat" }]
+guidance = '''
+The `*` operator multiplies. Distribute the factor across the sum to see why the expressions agree. `By arithmetic.` calls Lean's arithmetic reasoning to establish a symbolic identity like this one, where a variable prevents simple computation.
+'''
+
+[[entries]]
+id = "from_linear"
+section = "First proof steps"
+kind = "proposition"
+title = "Reason from a hypothesis"
+statement = "x = 4"
+goal = "x = 4"
+variables = [{ id = "x", type = "Nat" }]
+hypotheses = [{ id = "H1", type = "2 * x + 1 = 9" }]
+guidance = '''
+The statement `From [H1], we have ….` restates a fact and asks Lean to check that you read it correctly. Try restating the equation in the local context first.
+
+`From [H1], algebraically.` asks arithmetic reasoning to use the cited fact. Think about what subtracting 1 and dividing by 2 does to the equation.
+'''
+
+[[entries]]
+id = "ordered_successor"
+section = "First proof steps"
+kind = "proposition"
+title = "Show a strict bound"
+statement = "n + 1 > m"
+goal = "n + 1 > m"
+variables = [{ id = "m", type = "Nat" }, { id = "n", type = "Nat" }]
+hypotheses = [{ id = "H1", type = "n ≥ m" }]
+guidance = '''
+Read `>` as “greater than” and `<` as “less than.” The hypothesis `n ≥ m` says that `m` is no larger than `n`. What happens when you add 1 to the larger side?
+
+`By integer arithmetic.` proves linear facts about natural numbers and integers. In particular, it can use inequalities from the local context. Try that method, then try `Therefore, integer arithmetic, n + 1 > m.` as an alternative way to state and justify the conclusion.
+'''
+
+[[entries]]
+id = "successor_injective"
+section = "First proof steps"
+kind = "theorem"
+title = "Cancel a successor"
+statement = "a = b"
+goal = "a = b"
+variables = [{ id = "a", type = "Nat" }, { id = "b", type = "Nat" }]
+hypotheses = [{ id = "H1", type = "Nat.succ a = Nat.succ b" }]
+guidance = '''
+Lean writes the successor of `a` as `Nat.succ a`. It is the natural number after `a`, or `a + 1`. An operation is injective if equal outputs imply equal inputs.
+
+Read the hypothesis as “a plus one equals b plus one.” The linear arithmetic method can cancel that common 1. You will use this theorem again when cancelling additions.
+'''
+
+[[entries]]
+id = "named_middle"
+section = "First proof steps"
+kind = "proposition"
+title = "Name an intermediate fact"
+statement = "a = c"
+goal = "a = c"
+variables = [{ id = "a", type = "Nat" }, { id = "b", type = "Nat" }, { id = "c", type = "Nat" }]
+hypotheses = [{ id = "H1", type = "a = b" }, { id = "H2", type = "b = c" }]
+guidance = '''
+Equality is transitive. To practice breaking a proof into pieces, start with `To show [middle]: a = b.` Then indent the proof of that fact by two spaces and cite the matching hypothesis.
+
+Dedent to the original goal once the subgoal is finished. `Chain [first] with [second].` closes an equality goal when the right-hand side of the first fact is the left-hand side of the second. Use your new fact and the remaining hypothesis in that order.
+'''
+
+[[entries]]
+id = "rewrite_symmetry"
+section = "First proof steps"
+kind = "proposition"
+title = "Choose a rewrite direction"
+statement = "a + 1 = b + 1"
+goal = "a + 1 = b + 1"
+variables = [{ id = "a", type = "Nat" }, { id = "b", type = "Nat" }]
+hypotheses = [{ id = "H1", type = "b = a" }]
+guidance = '''
+The local equality is written as `b = a`. Normally `Rewrite [H1].` replaces `b` with `a` in the goal. To practice the other direction, use `Rewrite [H1] backwards.` This replaces `a` with `b`.
+
+Both directions make the two sides agree. `By symmetry.` is available when you want to reverse the goal itself.
+'''
+
+[[entries]]
+id = "split_pair"
+section = "Connectives and witnesses"
+kind = "proposition"
+title = "Prove both parts"
+statement = "(a = a) ∧ (a + 0 = a)"
+goal = "(a = a) ∧ (a + 0 = a)"
+variables = [{ id = "a", type = "Nat" }]
+guidance = '''
+Read `∧` as “and.” To prove a conjunction, use `Split.` to make two goals. They appear in left-to-right order in the proof inspector. Close each with a method you already know.
+'''
+
+[[entries]]
+id = "choose_side"
+section = "Connectives and witnesses"
+kind = "proposition"
+title = "Prove one alternative"
+statement = "(0 = 1) ∨ (n = n)"
+goal = "((0 : Nat) = 1) ∨ (n = n)"
+variables = [{ id = "n", type = "Nat" }]
+guidance = '''
+Read `∨` as “or.” One proof of either side is enough. Use `Left.` to choose the first alternative or `Right.` to choose the second. Which of the two is true here? After choosing, prove just that claim.
+'''
+
+[[entries]]
+id = "choose_left"
+section = "Connectives and witnesses"
+kind = "proposition"
+title = "Choose the first disjunct"
+statement = "(n = n) ∨ (1 = 0)"
+goal = "(n = n) ∨ ((1 : Nat) = 0)"
+variables = [{ id = "n", type = "Nat" }]
+guidance = '''
+The order of the alternatives has changed. Choose the side you can prove. This time use the other disjunction command and justify the equality that remains.
+'''
+
+[[entries]]
+id = "apply_implication"
+section = "Connectives and witnesses"
+kind = "proposition"
+title = "Apply a rule with a premise"
+statement = "n = 1"
+goal = "n = 1"
+variables = [{ id = "n", type = "Nat" }]
+hypotheses = [{ id = "H1", type = "n = 0 → n = 1" }, { id = "H2", type = "n = 0" }]
+guidance = '''
+The arrow `→` means implication. Here `[H1]` maps a proof of its premise to a proof of the goal. `Apply [H1].` works backwards from that conclusion and leaves the premise as your next goal. Find a local fact of exactly that type.
+'''
+
+[[entries]]
+id = "forall_identity"
+section = "Connectives and witnesses"
+kind = "proposition"
+title = "Introduce a variable and an assumption"
+statement = "∀ n, n = 0 → 0 = n"
+goal = "∀ n : Nat, n = 0 → 0 = n"
+guidance = '''
+Read `∀` as “for every.” Use `Introduce n.` to work with an arbitrary natural number. An implication introduces something different: use `Introduce h.` to name a proof of its premise. You can then cite it as `[h]`.
+
+The goal reverses the equality in that premise. Reverse the goal with `By symmetry.`, then use the assumption.
+'''
+
+[[entries]]
+id = "not_own_successor"
+section = "Connectives and witnesses"
+kind = "proposition"
+title = "Prove a negation"
+statement = "¬(Nat.succ n = n)"
+goal = "¬(Nat.succ n = n)"
+variables = [{ id = "n", type = "Nat" }]
+guidance = '''
+The symbol `¬` means “not.” The notation `a ≠ b` is shorthand for `¬(a = b)`. To prove a negation, introduce its assumed claim and derive `False`.
+
+After introducing an equality between a number and its successor, the local context contains an impossible linear equation. Let integer arithmetic show the contradiction.
+'''
+
+[[entries]]
+id = "give_witness"
+section = "Connectives and witnesses"
+kind = "proposition"
+title = "Supply a number"
+statement = "∃ k, k = n + 1"
+goal = "∃ k : Nat, k = n + 1"
+variables = [{ id = "n", type = "Nat" }]
+guidance = '''
+Read `∃ k : Nat, …` as “there exists a natural number k with this property.” `Witness expression.` chooses a particular value. Pick the expression already on the right of the equality, then prove the substituted equality.
+'''
+
+[[entries]]
+id = "divides_notation"
+section = "Connectives and witnesses"
+kind = "proposition"
+title = "Read a divisibility claim"
+statement = "3 ∣ 12"
+goal = "(3 : Nat) ∣ 12"
+latex = "3\\mid 12"
+guidance = '''
+Read `a ∣ b` as “a divides b.” It means that b is a multiple of a. Unlike `a / b`, it is a proposition and needs a proof. For natural numbers Lean uses a multiplication witness.
+
+Choose the number that multiplies 3 to give 12. Supply it with `Witness ….` and verify the remaining concrete equation.
+'''
+
+[[entries]]
+id = "take_pair"
+section = "Connectives and witnesses"
+kind = "proposition"
+title = "Unpack and reorder facts"
+statement = "(b = 1 ∧ a = 0) ↔ (a = 0 ∧ b = 1)"
+goal = "(b = 1 ∧ a = 0) ↔ (a = 0 ∧ b = 1)"
+variables = [{ id = "a", type = "Nat" }, { id = "b", type = "Nat" }]
+guidance = '''
+Read `↔` as “if and only if.” `Split.` gives one implication in each direction. In each direction, introduce its premise and use `Take [name] apart as first, second.` to get the two facts from the conjunction.
+
+Split each resulting conjunction and use the facts in the order requested by the Goals tab. Give the assumptions and parts fresh names in the second direction.
+'''
+
+[[entries]]
+id = "plus"
+section = "Addition by recursion"
+kind = "definition"
+title = "Recursive addition"
+statement = "a ⊕ 0 = a; a ⊕ S(b) = S(a ⊕ b)"
+latex = "a\\oplus 0=a\\qquad a\\oplus S(b)=S(a\\oplus b)"
+signature = "(a b : Nat) : Nat"
+value = "Nat.rec a (fun _ acc => Nat.succ acc) b"
+description = "The symbol ⊕ in the headers means prooflab_plus. S is Nat.succ. In a proof expression, type the Lean names shown in the Goals tab."
+
+[[entries]]
+id = "plus_zero_right"
+section = "Addition by recursion"
+kind = "proposition"
+title = "Addition at zero"
+statement = "a ⊕ 0 = a"
+goal = "prooflab_plus a 0 = a"
+latex = "a\\oplus 0=a"
+variables = [{ id = "a", type = "Nat" }]
+guidance = '''
+The definition `prooflab_plus a b` recurses on its second argument. In `Nat.rec a (fun _ acc => Nat.succ acc) b`, the first `a` is the zero case. The anonymous function after it receives a predecessor and the previous result `acc`. The placeholder `_` ignores the predecessor.
+
+Read `⊕` as this new addition. Lean can compute this goal by reflexivity. To see the definition in your goal explicitly, start with `Unfold [plus].` and close what remains if needed.
+'''
+
+[[entries]]
+id = "plus_succ_right"
+section = "Addition by recursion"
+kind = "proposition"
+title = "Addition at a successor"
+statement = "a ⊕ S(b) = S(a ⊕ b)"
+goal = "prooflab_plus a (Nat.succ b) = Nat.succ (prooflab_plus a b)"
+latex = "a\\oplus S(b)=S(a\\oplus b)"
+variables = [{ id = "a", type = "Nat" }, { id = "b", type = "Nat" }]
+guidance = '''
+The second clause of recursive addition says to take the successor of the previous result. Lean can compute that one step even when the predecessor is a variable. This recurrence will become your main rewrite rule for addition.
+'''
+
+[[entries]]
+id = "zero_plus"
+section = "Addition by recursion"
+kind = "theorem"
+title = "Zero on the left"
+statement = "0 ⊕ n = n"
+goal = "prooflab_plus 0 n = n"
+latex = "0\\oplus n=n"
+variables = [{ id = "n", type = "Nat" }]
+guidance = '''
+The definition computes on the right argument, so prove this by induction on `n`. Write `Induct on n.`, followed by `Case zero:` and `Case successor as k, [IH]:` at the same indentation. Indent each case body by two spaces. After the zero case, use Shift-Tab at the start of the next line to return to the indentation of the case headers. The zero case computes directly.
+
+In the successor case `k` is the predecessor and `[IH]` is your claim with `n` replaced by `k`. Rewrite with `[plus_succ_right]` to expose that smaller addition, then use `[IH]`. This works after you prove both recurrence exercises above.
+'''
+
+[[entries]]
+id = "succ_plus"
+section = "Addition by recursion"
+kind = "theorem"
+title = "Move a successor through addition"
+statement = "S(a) ⊕ b = S(a ⊕ b)"
+goal = "prooflab_plus (Nat.succ a) b = Nat.succ (prooflab_plus a b)"
+latex = "S(a)\\oplus b=S(a\\oplus b)"
+variables = [{ id = "a", type = "Nat" }, { id = "b", type = "Nat" }]
+guidance = '''
+Induct on `b`, the argument used for recursion. In the successor branch the addition recurrence can match more than one subexpression. To pick an occurrence, supply its arguments, for example `Rewrite [plus_succ_right] with (a), (k).`
+
+Expose the recursive call on both sides and compare the result to your induction hypothesis.
+'''
+
+[[entries]]
+id = "plus_comm"
+section = "Addition by recursion"
+kind = "theorem"
+title = "Swap two summands"
+statement = "a ⊕ b = b ⊕ a"
+goal = "prooflab_plus a b = prooflab_plus b a"
+latex = "a\\oplus b=b\\oplus a"
+variables = [{ id = "a", type = "Nat" }, { id = "b", type = "Nat" }]
+guidance = '''
+Induct on the second summand `b`. At zero you have a zero on each side in different positions. In the successor case use the two successor laws to bring each side to the successor of a smaller sum. Compare those sums using the induction hypothesis.
+
+Lean may close a goal as soon as a rewrite makes the two sides definitionally equal. Check the Goals tab before adding more steps.
+'''
+
+[[entries]]
+id = "plus_assoc"
+section = "Addition by recursion"
+kind = "theorem"
+title = "Regroup three summands"
+statement = "(a ⊕ b) ⊕ c = a ⊕ (b ⊕ c)"
+goal = "prooflab_plus (prooflab_plus a b) c = prooflab_plus a (prooflab_plus b c)"
+latex = "(a\\oplus b)\\oplus c=a\\oplus(b\\oplus c)"
+variables = [{ id = "a", type = "Nat" }, { id = "b", type = "Nat" }, { id = "c", type = "Nat" }]
+guidance = '''
+Associativity changes parentheses while keeping the summands in place. Induct on `c`, which sits in a recursive position on both sides. In the successor case use the recurrence at the outer left sum, the inner right sum, and then the outer right sum. The original associativity goal on the predecessor then appears under successors.
+'''
+
+[[entries]]
+id = "plus_cancel"
+section = "Addition by recursion"
+kind = "theorem"
+title = "Cancel an added tail"
+statement = "a ⊕ c = b ⊕ c ⟹ a = b"
+goal = "a = b"
+latex = "a\\oplus c=b\\oplus c\\implies a=b"
+variables = [{ id = "a", type = "Nat" }, { id = "b", type = "Nat" }, { id = "c", type = "Nat" }]
+hypotheses = [{ id = "H1", type = "prooflab_plus a c = prooflab_plus b c" }]
+guidance = '''
+Induct on `c`. The hypothesis contains `c`, so Lean carries the hypothesis along and gives you the appropriate version in each branch. Inspect `[IH]` in Goals before applying it.
+
+In the zero branch the two sums compute. In the successor branch use `Rewrite [rule] with (…), (…) in [H1].` to rewrite the equality in the local context. Reduce both of its sums until it equates successors. `[successor_injective]` can remove those successors, leaving the premise needed by the induction hypothesis.
+'''
+
+[[entries]]
+id = "plus_swap_tails"
+section = "Addition by recursion"
+kind = "proposition"
+title = "Swap the final two summands"
+statement = "(a ⊕ b) ⊕ c = (a ⊕ c) ⊕ b"
+goal = "prooflab_plus (prooflab_plus a b) c = prooflab_plus (prooflab_plus a c) b"
+latex = "(a\\oplus b)\\oplus c=(a\\oplus c)\\oplus b"
+variables = [{ id = "a", type = "Nat" }, { id = "b", type = "Nat" }, { id = "c", type = "Nat" }]
+guidance = '''
+Here the leading summand stays put. Regroup the left side so that `b ⊕ c` is together, swap those two using commutativity with explicit arguments, and regroup to match the other side. Try a backward rewrite where the goal has the conclusion side of your rule.
+'''
+
+[[entries]]
+id = "plus_agrees"
+section = "Addition by recursion"
+kind = "proposition"
+title = "Connect the two additions"
+statement = "a ⊕ b = a + b"
+goal = "prooflab_plus a b = a + b"
+latex = "a\\oplus b=a+b"
+variables = [{ id = "a", type = "Nat" }, { id = "b", type = "Nat" }]
+guidance = '''
+The deck's addition and Lean's native addition both recurse on the right. Induct on `b`. In the successor case, after rewriting the left side, you can use `Change goal to ….` to spell out the definitionally equal right side as an explicit successor.
+
+A change of goal is accepted when Lean can compute one expression into the other. With both successors visible, the remaining equation is the induction hypothesis.
+'''
+
+[[entries]]
+id = "times"
+section = "Multiplication by recursion"
+kind = "definition"
+title = "Recursive multiplication"
+statement = "a ⊗ 0 = 0; a ⊗ S(b) = (a ⊗ b) ⊕ a"
+latex = "a\\otimes0=0\\qquad a\\otimes S(b)=(a\\otimes b)\\oplus a"
+signature = "(a b : Nat) : Nat"
+value = "Nat.rec 0 (fun _ acc => prooflab_plus acc a) b"
+description = "The symbol ⊗ in the headers means prooflab_times. Each new successor in the right argument adds one more copy of a."
+
+[[entries]]
+id = "times_zero_right"
+section = "Multiplication by recursion"
+kind = "proposition"
+title = "Multiplication at zero"
+statement = "a ⊗ 0 = 0"
+goal = "prooflab_times a 0 = 0"
+latex = "a\\otimes0=0"
+variables = [{ id = "a", type = "Nat" }]
+guidance = '''
+Start with the right argument at the base case. The definition starts the running product at zero. Use computation to establish this first rewrite law.
+'''
+
+[[entries]]
+id = "times_succ_right"
+section = "Multiplication by recursion"
+kind = "proposition"
+title = "Multiplication at a successor"
+statement = "a ⊗ S(b) = (a ⊗ b) ⊕ a"
+goal = "prooflab_times a (Nat.succ b) = prooflab_plus (prooflab_times a b) a"
+latex = "a\\otimes S(b)=(a\\otimes b)\\oplus a"
+variables = [{ id = "a", type = "Nat" }, { id = "b", type = "Nat" }]
+guidance = '''
+Reduce one successor of the second factor. The definition adds another copy of the first factor after the smaller product. Use the same method as for the addition recurrence.
+'''
+
+[[entries]]
+id = "zero_times"
+section = "Multiplication by recursion"
+kind = "theorem"
+title = "Zero as the first factor"
+statement = "0 ⊗ b = 0"
+goal = "prooflab_times 0 b = 0"
+latex = "0\\otimes b=0"
+variables = [{ id = "b", type = "Nat" }]
+guidance = '''
+There is no computation rule that examines the first factor. Induct on the second factor. In the successor branch use the multiplication recurrence and the rule about adding zero on the right. What is left to prove?
+'''
+
+[[entries]]
+id = "succ_times"
+section = "Multiplication by recursion"
+kind = "theorem"
+title = "Move a successor through multiplication"
+statement = "S(a) ⊗ b = (a ⊗ b) ⊕ b"
+goal = "prooflab_times (Nat.succ a) b = prooflab_plus (prooflab_times a b) b"
+latex = "S(a)\\otimes b=(a\\otimes b)\\oplus b"
+variables = [{ id = "a", type = "Nat" }, { id = "b", type = "Nat" }]
+guidance = '''
+The extra copy introduced by the left successor contributes a total of `b`. Induct on `b`. In the successor branch expand the products with the multiplication recurrence, rewrite the smaller product using `[IH]`, and expose the successor in each sum.
+
+Once both sides have an outer successor, look at the order of the two trailing summands. Use the earlier addition lemma that swaps just those two.
+'''
+
+[[entries]]
+id = "times_distrib"
+section = "Multiplication by recursion"
+kind = "theorem"
+title = "Distribute over a sum"
+statement = "a ⊗ (b ⊕ c) = (a ⊗ b) ⊕ (a ⊗ c)"
+goal = "prooflab_times a (prooflab_plus b c) = prooflab_plus (prooflab_times a b) (prooflab_times a c)"
+latex = "a\\otimes(b\\oplus c)=(a\\otimes b)\\oplus(a\\otimes c)"
+variables = [{ id = "a", type = "Nat" }, { id = "b", type = "Nat" }, { id = "c", type = "Nat" }]
+guidance = '''
+Distributivity turns one product of a sum into a sum of two products. Induct on `c`. In the successor branch first reveal the successor inside the left factor's argument, then use both multiplication recurrences and the induction hypothesis.
+
+The two resulting sums should have the same three terms in the same order. Use the addition law that changes grouping.
+'''
+
+[[entries]]
+id = "times_comm"
+section = "Multiplication by recursion"
+kind = "theorem"
+title = "Swap the factors"
+statement = "a ⊗ b = b ⊗ a"
+goal = "prooflab_times a b = prooflab_times b a"
+latex = "a\\otimes b=b\\otimes a"
+variables = [{ id = "a", type = "Nat" }, { id = "b", type = "Nat" }]
+guidance = '''
+Induct on `b`. The zero case uses the result for zero on the left. In the successor branch use the right and left successor laws, then compare the smaller products. Identify which sum will have the extra copy of `a` before reaching for any addition rule.
+'''
+
+[[entries]]
+id = "times_assoc"
+section = "Multiplication by recursion"
+kind = "theorem"
+title = "Regroup three factors"
+statement = "(a ⊗ b) ⊗ c = a ⊗ (b ⊗ c)"
+goal = "prooflab_times (prooflab_times a b) c = prooflab_times a (prooflab_times b c)"
+latex = "(a\\otimes b)\\otimes c=a\\otimes(b\\otimes c)"
+variables = [{ id = "a", type = "Nat" }, { id = "b", type = "Nat" }, { id = "c", type = "Nat" }]
+guidance = '''
+Induct on `c`. After expanding the products at the successor, one side contains a product of a sum. Apply distributivity to that expression. The induction hypothesis then takes care of the product at the smaller value of `c`. Check the zero case separately: the right-hand side may need a rewrite for the inner factor.
+'''
+
+[[entries]]
+id = "times_one"
+section = "Multiplication by recursion"
+kind = "proposition"
+title = "Find the multiplication identity"
+statement = "a ⊗ 1 = a"
+goal = "prooflab_times a 1 = a"
+latex = "a\\otimes1=a"
+variables = [{ id = "a", type = "Nat" }]
+guidance = '''
+The natural number 1 is the successor of 0. Use `Change goal to ….` if you want to expose that fact. The right-successor recurrence reduces the identity to adding `a` to zero. Use the left zero law for addition.
+'''
+
+[[entries]]
+id = "times_interleave"
+section = "Multiplication by recursion"
+kind = "proposition"
+title = "Reorder the middle two factors"
+statement = "(a ⊗ b) ⊗ (c ⊗ d) = (a ⊗ c) ⊗ (b ⊗ d)"
+goal = "prooflab_times (prooflab_times a b) (prooflab_times c d) = prooflab_times (prooflab_times a c) (prooflab_times b d)"
+latex = "(a\\otimes b)\\otimes(c\\otimes d)=(a\\otimes c)\\otimes(b\\otimes d)"
+variables = [{ id = "a", type = "Nat" }, { id = "b", type = "Nat" }, { id = "c", type = "Nat" }, { id = "d", type = "Nat" }]
+guidance = '''
+This lemma will separate the factors in the next chapter. Use associativity to get `(b ⊗ c)` together, use commutativity on just that pair, then regroup. Sketch the grouping at each rewrite before typing.
+
+Try proving an intermediate fact if you do not immediately see a complete sequence. Four factors make explicit arguments especially helpful.
+'''
+
+[[entries]]
+id = "power"
+section = "Powers"
+kind = "definition"
+title = "Recursive exponentiation"
+statement = "a ^ₚ 0 = 1; a ^ₚ S(n) = (a ^ₚ n) ⊗ a"
+latex = "a^{[0]}=1\\qquad a^{[S(n)]}=a^{[n]}\\otimes a"
+signature = "(a n : Nat) : Nat"
+value = "Nat.rec 1 (fun _ acc => prooflab_times acc a) n"
+description = "A bracketed exponent a^[n] in the headers means prooflab_power a n. This operation uses the recursive multiplication from the previous section."
+
+[[entries]]
+id = "power_zero"
+section = "Powers"
+kind = "proposition"
+title = "The zero exponent"
+statement = "a ^ₚ 0 = 1"
+goal = "prooflab_power a 0 = 1"
+latex = "a^{[0]}=1"
+variables = [{ id = "a", type = "Nat" }]
+guidance = '''
+The recursion starts at 1, the empty product. Compute the definition at exponent zero.
+'''
+
+[[entries]]
+id = "power_succ"
+section = "Powers"
+kind = "proposition"
+title = "The next exponent"
+statement = "a ^ₚ S(n) = (a ^ₚ n) ⊗ a"
+goal = "prooflab_power a (Nat.succ n) = prooflab_times (prooflab_power a n) a"
+latex = "a^{[S(n)]}=a^{[n]}\\otimes a"
+variables = [{ id = "a", type = "Nat" }, { id = "n", type = "Nat" }]
+guidance = '''
+Compute a single step of the power definition. Increasing the exponent by 1 adds one copy of the base to the product, so this equality computes without needing induction.
+'''
+
+[[entries]]
+id = "power_plus"
+section = "Powers"
+kind = "theorem"
+title = "Add exponents"
+statement = "a ^ₚ (m ⊕ n) = (a ^ₚ m) ⊗ (a ^ₚ n)"
+goal = "prooflab_power a (prooflab_plus m n) = prooflab_times (prooflab_power a m) (prooflab_power a n)"
+latex = "a^{[m\\oplus n]}=a^{[m]}\\otimes a^{[n]}"
+variables = [{ id = "a", type = "Nat" }, { id = "m", type = "Nat" }, { id = "n", type = "Nat" }]
+guidance = '''
+Induct on `n`, the exponent in the right-hand factor. At zero, use the multiplication-identity exercise once the power has computed to 1.
+
+In the successor case use the addition recurrence to expose a successor in the left exponent. Expand both powers at a successor and use the induction hypothesis. Which parentheses still differ?
+'''
+
+[[entries]]
+id = "power_product"
+section = "Powers"
+kind = "theorem"
+title = "Take the power of a product"
+statement = "(a ⊗ b) ^ₚ n = (a ^ₚ n) ⊗ (b ^ₚ n)"
+goal = "prooflab_power (prooflab_times a b) n = prooflab_times (prooflab_power a n) (prooflab_power b n)"
+latex = "(a\\otimes b)^{[n]}=a^{[n]}\\otimes b^{[n]}"
+variables = [{ id = "a", type = "Nat" }, { id = "b", type = "Nat" }, { id = "n", type = "Nat" }]
+guidance = '''
+Induct on the exponent. In the successor case there are three powers to expand. Use the induction hypothesis on the power of the combined base. The result is a product of two pairs.
+
+Look back at the lemma that interleaves four factors. Decide which two factors must swap to make the pairs agree with the goal.
+'''
+
+[[entries]]
+id = "gap"
+section = "Order by an additive gap"
+kind = "definition"
+title = "Order by a gap"
+statement = "a ≼ b ↔ ∃ k, a ⊕ k = b"
+latex = "a\\preceq b\\quad\\Longleftrightarrow\\quad\\exists k,\\ a\\oplus k=b"
+signature = "(a b : Nat) : Prop"
+value = "∃ k : Nat, prooflab_plus a k = b"
+description = "The symbol ≼ in the headers means prooflab_gap. It describes a natural-number difference using addition, so it does not require subtraction."
+
+[[entries]]
+id = "gap_refl"
+section = "Order by an additive gap"
+kind = "theorem"
+title = "A number is at most itself"
+statement = "a ≼ a"
+goal = "prooflab_gap a a"
+latex = "a\\preceq a"
+variables = [{ id = "a", type = "Nat" }]
+guidance = '''
+An order proof here supplies the amount by which the right side exceeds the left. Open the definition with `Unfold [gap].` to see the existential explicitly. Choose a gap that leaves `a` unchanged and prove its equation.
+'''
+
+[[entries]]
+id = "gap_trans"
+section = "Order by an additive gap"
+kind = "theorem"
+title = "Compose two gaps"
+statement = "a ≼ b, b ≼ c ⟹ a ≼ c"
+goal = "prooflab_gap a c"
+latex = "a\\preceq b,\\ b\\preceq c\\implies a\\preceq c"
+variables = [{ id = "a", type = "Nat" }, { id = "b", type = "Nat" }, { id = "c", type = "Nat" }]
+hypotheses = [{ id = "H1", type = "prooflab_gap a b" }, { id = "H2", type = "prooflab_gap b c" }]
+guidance = '''
+Use `Take [H1] apart as k, hK.` and unpack the second order hypothesis in the same way. The first name is the gap and the second is its equality. From a to c you cover both gaps in order, so choose their recursive sum as your witness.
+
+Regroup addition so that you can substitute b for the first partial sum. Then the second equality gives c. You can use a named intermediate equality and `Chain`, or carry out the substitutions directly in the goal.
+'''
+
+[[entries]]
+id = "gap_antisymm"
+section = "Order by an additive gap"
+kind = "theorem"
+title = "Opposite gaps force equality"
+statement = "a ≼ b, b ≼ a ⟹ a = b"
+goal = "a = b"
+latex = "a\\preceq b,\\ b\\preceq a\\implies a=b"
+variables = [{ id = "a", type = "Nat" }, { id = "b", type = "Nat" }]
+hypotheses = [{ id = "H1", type = "prooflab_gap a b" }, { id = "H2", type = "prooflab_gap b a" }]
+guidance = '''
+Unpack both gap witnesses. A natural number can only add a nonnegative amount, so two opposite gaps cannot move you to different numbers. Use `[plus_agrees]` to change the recursive additions to native ones. Target the two unpacked equalities with `Rewrite … in [name].`
+
+With both equations in the local context, explain the last step using integer arithmetic. Compare this to rewriting a hypothesis in the cancellation exercise.
+'''
+
+[[entries]]
+id = "factor"
+section = "Divisibility by a factor"
+kind = "definition"
+title = "Divisibility by a factor"
+statement = "a ∣ₚ b ↔ ∃ k, a ⊗ k = b"
+latex = "a\\mid_{\\!\\mathrm{rec}} b\\quad\\Longleftrightarrow\\quad\\exists k,\\ a\\otimes k=b"
+signature = "(a b : Nat) : Prop"
+value = "∃ k : Nat, prooflab_times a k = b"
+description = "The symbol ∣rec in the headers means prooflab_factor. It uses the recursive product ⊗. Its witness is the factor that multiplies a to give b."
+
+[[entries]]
+id = "factor_trans"
+section = "Divisibility by a factor"
+kind = "theorem"
+title = "Compose two factors"
+statement = "a ∣ₚ b, b ∣ₚ c ⟹ a ∣ₚ c"
+goal = "prooflab_factor a c"
+latex = "a\\mid_{\\!\\mathrm{rec}} b,\\ b\\mid_{\\!\\mathrm{rec}} c\\implies a\\mid_{\\!\\mathrm{rec}} c"
+variables = [{ id = "a", type = "Nat" }, { id = "b", type = "Nat" }, { id = "c", type = "Nat" }]
+hypotheses = [{ id = "H1", type = "prooflab_factor a b" }, { id = "H2", type = "prooflab_factor b c" }]
+guidance = '''
+Unpack the two factor witnesses. The first turns a into b and the second turns b into c. Predict which product of the witnesses turns a directly into c.
+
+Regroup your chosen product using associativity. Then either make a chain of two equalities or rewrite with the unpacked equalities one at a time.
+'''
+
+[[entries]]
+id = "factor_sum"
+section = "Divisibility by a factor"
+kind = "theorem"
+title = "A common divisor divides the sum"
+statement = "a ∣ₚ b, a ∣ₚ c ⟹ a ∣ₚ (b ⊕ c)"
+goal = "prooflab_factor a (prooflab_plus b c)"
+latex = "a\\mid_{\\!\\mathrm{rec}} b,\\ a\\mid_{\\!\\mathrm{rec}} c\\implies a\\mid_{\\!\\mathrm{rec}}(b\\oplus c)"
+variables = [{ id = "a", type = "Nat" }, { id = "b", type = "Nat" }, { id = "c", type = "Nat" }]
+hypotheses = [{ id = "H1", type = "prooflab_factor a b" }, { id = "H2", type = "prooflab_factor a c" }]
+guidance = '''
+Unpack each hypothesis. The desired equation has a sum on one side and a product with common factor a on the other. Choose a witness so that distributivity reveals the two products from the hypotheses. Use those equalities to finish.
+'''
+
+[[entries]]
+id = "factor_capstone"
+section = "Divisibility by a factor"
+kind = "theorem"
+title = "Chain, then add"
+statement = "a ∣ₚ b, b ∣ₚ c, a ∣ₚ d ⟹ a ∣ₚ (c ⊕ d)"
+goal = "prooflab_factor a (prooflab_plus c d)"
+latex = "a\\mid_{\\!\\mathrm{rec}} b,\\ b\\mid_{\\!\\mathrm{rec}} c,\\ a\\mid_{\\!\\mathrm{rec}} d\\implies a\\mid_{\\!\\mathrm{rec}}(c\\oplus d)"
+variables = [{ id = "a", type = "Nat" }, { id = "b", type = "Nat" }, { id = "c", type = "Nat" }, { id = "d", type = "Nat" }]
+hypotheses = [{ id = "H1", type = "prooflab_factor a b" }, { id = "H2", type = "prooflab_factor b c" }, { id = "H3", type = "prooflab_factor a d" }]
+guidance = '''
+First work backwards from the final sum. Which two divisibility facts would let you use the divisor-of-a-sum theorem? One is already a hypothesis. To get the other, chain two of the hypotheses.
+
+Give the missing fact a name with `To show`. In its proof, try applying the composition theorem and then supplying its premises. Dedent and apply the theorem about sums. For a longer challenge, derive the same result by unpacking all three hypotheses and building a single explicit factor witness.
+'''

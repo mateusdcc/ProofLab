@@ -18,14 +18,15 @@ static REFERENCE_WITHOUT_COMMA: LazyLock<Regex> =
     LazyLock::new(|| Regex::new(r"(?i)^from (\[[A-Za-z][A-Za-z0-9_]*\])\s+(we have .+)$").unwrap());
 static INLINE_CONCLUSION: LazyLock<Regex> =
     LazyLock::new(|| Regex::new(r"(?i),\s*therefore,\s*algebraically,\s*").unwrap());
-static SPACED_PRODUCT: LazyLock<Regex> =
-    LazyLock::new(|| Regex::new(r"\b([0-9]+)[ \t]+(\p{L})\b").unwrap());
+static SPACED_PRODUCT: LazyLock<Regex> = LazyLock::new(|| {
+    Regex::new(r"(^|[=:+*/%^<>,(≤≥≠∧∨¬→-][ \t]*)([0-9]+)[ \t]+(\p{L})\b").unwrap()
+});
 static REFERENCE: LazyLock<Regex> =
     LazyLock::new(|| Regex::new(r"\[([A-Za-z][A-Za-z0-9_]*)\]").unwrap());
 static THEREFORE: LazyLock<Regex> =
-    LazyLock::new(|| Regex::new(r"(?i)^therefore,\s*(\p{L}+),\s*(.+)$").unwrap());
+    LazyLock::new(|| Regex::new(r"(?i)^therefore,\s*([^,]+),\s*(.+)$").unwrap());
 static WITH_REFERENCE: LazyLock<Regex> = LazyLock::new(|| {
-    Regex::new(r"(?i)^(use|exact|apply|rewrite|unfold) \[([A-Za-z][A-Za-z0-9_]*)\]$").unwrap()
+    Regex::new(r"(?i)^(use|exact|apply|unfold) \[([A-Za-z][A-Za-z0-9_]*)\]$").unwrap()
 });
 static TAKE_APART: LazyLock<Regex> = LazyLock::new(|| {
     Regex::new(r"(?i)^take \[([A-Za-z][A-Za-z0-9_]*)\] apart as ([A-Za-z][A-Za-z0-9_]*),\s*([A-Za-z][A-Za-z0-9_]*)$").unwrap()
@@ -33,6 +34,19 @@ static TAKE_APART: LazyLock<Regex> = LazyLock::new(|| {
 
 static INTRODUCE: LazyLock<Regex> =
     LazyLock::new(|| Regex::new(r"(?i)^introduce ([A-Za-z][A-Za-z0-9_]*)$").unwrap());
+
+static INDUCT: LazyLock<Regex> =
+    LazyLock::new(|| Regex::new(r"(?i)^induct on ([A-Za-z][A-Za-z0-9_]*)$").unwrap());
+static SUCCESSOR_CASE: LazyLock<Regex> = LazyLock::new(|| {
+    Regex::new(r"(?i)^case successor as ([A-Za-z][A-Za-z0-9_]*),\s*\[([A-Za-z][A-Za-z0-9_]*)\]:$")
+        .unwrap()
+});
+static REWRITE: LazyLock<Regex> = LazyLock::new(|| {
+    Regex::new(r"(?i)^rewrite \[([A-Za-z][A-Za-z0-9_]*)\]( backwards)?(?: with (.+?))?(?: in \[([A-Za-z][A-Za-z0-9_]*)\])?$").unwrap()
+});
+static CHAIN: LazyLock<Regex> = LazyLock::new(|| {
+    Regex::new(r"(?i)^chain \[([A-Za-z][A-Za-z0-9_]*)\] with \[([A-Za-z][A-Za-z0-9_]*)\]$").unwrap()
+});
 
 pub(crate) fn identifier(value: &str) -> bool {
     IDENTIFIER.is_match(value)
@@ -70,7 +84,7 @@ pub(crate) fn term(raw: &str) -> Result<String, String> {
                 }
             }
             ch if ch.is_alphanumeric()
-                || " \t_'.:+-*/^=<>≤≥≠∧∨¬∃∀∈∉∣∅∪∩↔→⇒⟹↦⊆⊂×÷∘|,!?".contains(ch) =>
+                || " \t_'.:+-*/%^=<>≤≥≠∧∨¬∃∀∈∉∣∅∪∩↔→⇒⟹↦⊆⊂×÷∘|,!?".contains(ch) =>
                 {}
             _ => {
                 return Err(format!(
@@ -90,7 +104,7 @@ pub(crate) fn term(raw: &str) -> Result<String, String> {
         .replace('½', "(1 / 2)");
     let multiplied = IMPLICIT_PRODUCT.replace_all(&normalized, "${1} * ${2}");
     Ok(SPACED_PRODUCT
-        .replace_all(&multiplied, "${1} * ${2}")
+        .replace_all(&multiplied, "${1}${2} * ${3}")
         .into_owned())
 }
 
@@ -153,6 +167,7 @@ struct Frame {
     references: HashMap<String, Reference>,
     empty: bool,
     pending: Option<(String, Reference)>,
+    induction: Option<String>,
     line: usize,
 }
 
@@ -178,6 +193,7 @@ pub(crate) fn compile(
         references,
         empty: true,
         pending: None,
+        induction: None,
         line: 1,
     }];
     for (index, raw) in source.lines().enumerate() {
@@ -195,7 +211,7 @@ pub(crate) fn compile(
                 line,
                 "error",
                 "ProofScript",
-                "Indent a subgoal body by two spaces.",
+                "Indent a subgoal or case body by two spaces.",
             ));
             continue;
         }
@@ -205,6 +221,33 @@ pub(crate) fn compile(
         let frame = frames.last_mut().unwrap();
         if let Some((label, reference)) = frame.pending.take() {
             frame.references.insert(label, reference);
+        }
+        if trimmed.eq_ignore_ascii_case("case zero:") || SUCCESSOR_CASE.is_match(trimmed) {
+            match induction_case(trimmed, frame) {
+                Ok((label, tactic, references)) => {
+                    output.push(level + 1, at, &tactic);
+                    output.trace(level + 2, at, "before");
+                    output.subgoals.push(Subgoal {
+                        label,
+                        target: String::new(),
+                        line,
+                        depth: level + 1,
+                        case: true,
+                    });
+                    frames.push(Frame {
+                        target: String::new(),
+                        references,
+                        empty: true,
+                        pending: None,
+                        induction: None,
+                        line,
+                    });
+                }
+                Err((severity, engine, message)) => output
+                    .diagnostics
+                    .push(Diagnostic::new(line, severity, engine, message)),
+            }
+            continue;
         }
         if let Some(captures) = SUBGOAL.captures(trimmed) {
             let label = captures[1].to_string();
@@ -229,12 +272,14 @@ pub(crate) fn compile(
                         target: goal.clone(),
                         line,
                         depth: level + 1,
+                        case: false,
                     });
                     frames.push(Frame {
                         target: goal,
                         references,
                         empty: true,
                         pending: None,
+                        induction: None,
                         line,
                     });
                 }
@@ -277,6 +322,52 @@ pub(crate) fn compile(
         finish_frame(&mut frames, &mut output, checking);
     }
     output
+}
+
+fn induction_case(
+    raw: &str,
+    frame: &Frame,
+) -> Result<(String, String, HashMap<String, Reference>), StepIssue> {
+    let variable = frame
+        .induction
+        .as_deref()
+        .ok_or_else(|| syntax("Start natural-number induction before opening a case."))?;
+    let mut references = frame.references.clone();
+    references.remove(variable);
+    let Some(captures) = SUCCESSOR_CASE.captures(raw) else {
+        return Ok(("Zero".into(), "case zero =>".into(), references));
+    };
+    let (predecessor, hypothesis) = (&captures[1], &captures[2]);
+    if predecessor == hypothesis
+        || [predecessor, hypothesis]
+            .iter()
+            .any(|name| !identifier(name) || references.contains_key(*name))
+    {
+        return Err(syntax(
+            "Choose two fresh names for the predecessor and induction hypothesis.",
+        ));
+    }
+    references.insert(
+        predecessor.into(),
+        Reference {
+            lean: predecessor.into(),
+            ty: "Nat".into(),
+            kind: "variable",
+        },
+    );
+    references.insert(
+        hypothesis.into(),
+        Reference {
+            lean: hypothesis.into(),
+            ty: String::new(),
+            kind: "induction hypothesis",
+        },
+    );
+    Ok((
+        "Successor".into(),
+        format!("case succ {predecessor} {hypothesis} =>"),
+        references,
+    ))
 }
 
 fn finish_frame(frames: &mut Vec<Frame>, output: &mut Compiled, checking: bool) {
@@ -377,11 +468,45 @@ fn statement(
         let tactic = technique(&capture[1], &[], frame, model, lint_only, line)?;
         return conclusion(&capture[2], &tactic);
     }
+    if let Some(capture) = INDUCT.captures(text) {
+        let variable = &capture[1];
+        let reference = resolve(frame, variable, lint_only)?;
+        if !lint_only && !matches!(reference.kind, "variable" | "introduced") {
+            return Err(syntax("Induct on a natural-number variable."));
+        }
+        frame.induction = Some(variable.into());
+        return Ok(format!("induction {}", reference.lean));
+    }
+    if let Some(capture) = REWRITE.captures(text) {
+        let rule = resolve(frame, &capture[1], lint_only)?;
+        let direction = if capture.get(2).is_some() { "← " } else { "" };
+        let args = capture
+            .get(3)
+            .map(|arguments| rewrite_arguments(arguments.as_str()))
+            .transpose()?
+            .unwrap_or_default();
+        let mut tactic = format!("rw [{direction}{}{args}]", rule.lean);
+        if let Some(location) = capture.get(4) {
+            let reference = resolve(frame, location.as_str(), lint_only)?;
+            if matches!(reference.kind, "definition" | "theorem") {
+                return Err(syntax("The rewrite location must be a local fact."));
+            }
+            tactic.push_str(&format!(" at {}", reference.lean));
+        }
+        return Ok(tactic);
+    }
+    if let Some(capture) = CHAIN.captures(text) {
+        let first = resolve(frame, &capture[1], lint_only)?;
+        let second = resolve(frame, &capture[2], lint_only)?;
+        return Ok(format!("exact Eq.trans {} {}", first.lean, second.lean));
+    }
+    if let Some(target) = after(text, "change goal to ") {
+        return Ok(format!("change ({})", term(target).map_err(syntax)?));
+    }
     if let Some(capture) = WITH_REFERENCE.captures(text) {
         let reference = resolve(frame, &capture[2], lint_only)?;
         return Ok(match capture[1].to_ascii_lowercase().as_str() {
             "apply" => format!("apply {}", reference.lean),
-            "rewrite" => format!("rw [{}]", reference.lean),
             "unfold" => format!("unfold {}", reference.lean),
             _ => format!("exact {}", reference.lean),
         });
@@ -439,8 +564,39 @@ fn statement(
         return technique(cue, &[], frame, model, lint_only, line);
     }
     Err(syntax(
-        "Start with From, To show, Therefore, Use, Apply, Rewrite, Unfold, Introduce, Take, Witness, Split, Left, Right, or By.",
+        "Start with From, To show, Therefore, Use, Apply, Rewrite, Unfold, Introduce, Take, Witness, Split, Induct, Case, Change goal to, Chain, Left, Right, or By.",
     ))
+}
+
+fn rewrite_arguments(source: &str) -> Result<String, StepIssue> {
+    let mut depth = 0isize;
+    let mut start = 0;
+    let mut args = String::new();
+    for (end, character) in source
+        .char_indices()
+        .chain(std::iter::once((source.len(), ',')))
+    {
+        match character {
+            '(' | '[' | '{' | '⟨' => depth += 1,
+            ')' | ']' | '}' | '⟩' => depth -= 1,
+            ',' if depth == 0 => {
+                let arg = source[start..end].trim();
+                if !arg.starts_with('(') || !arg.ends_with(')') {
+                    return Err(syntax("Put each rewrite argument in parentheses."));
+                }
+                args.push(' ');
+                args.push_str(&term(arg).map_err(syntax)?);
+                start = end + 1;
+            }
+            _ => {}
+        }
+    }
+    if depth != 0 || start != source.len() + 1 {
+        return Err(syntax(
+            "Separate parenthesized rewrite arguments with commas.",
+        ));
+    }
+    Ok(args)
 }
 
 fn algebra(frame: &Frame, cited: &[Reference]) -> String {
@@ -448,8 +604,10 @@ fn algebra(frame: &Frame, cited: &[Reference]) -> String {
         .references
         .values()
         .filter(|reference| {
-            matches!(reference.kind, "hypothesis" | "subgoal" | "introduced")
-                && !cited.iter().any(|citation| citation.lean == reference.lean)
+            matches!(
+                reference.kind,
+                "hypothesis" | "subgoal" | "introduced" | "induction hypothesis"
+            ) && !cited.iter().any(|citation| citation.lean == reference.lean)
         })
         .map(|reference| reference.lean.as_str())
         .collect();
@@ -493,6 +651,7 @@ fn technique(
         "algebraically" | "arithmetically" | "arithmetic" | "algebra" => return Ok("grind".into()),
         "integer arithmetic" => return Ok("omega".into()),
         "reflexivity" | "reflexively" => return Ok("rfl".into()),
+        "symmetry" => return Ok("symm".into()),
         "square nonnegativity" => return Ok("exact Int.sq_nonneg _".into()),
         "assumption" => return Ok("assumption".into()),
         "simplification" => return Ok("simp_all".into()),
@@ -512,4 +671,19 @@ fn after<'a>(text: &'a str, prefix: &str) -> Option<&'a str> {
     text.get(..prefix.len())
         .filter(|start| start.eq_ignore_ascii_case(prefix))
         .map(|_| &text[prefix.len()..])
+}
+
+#[cfg(test)]
+mod tests {
+    use super::term;
+
+    #[test]
+    fn preserves_natural_number_arguments_and_spaced_coefficients() {
+        assert_eq!(
+            term("prooflab_plus 0 n = n").unwrap(),
+            "prooflab_plus 0 n = n"
+        );
+        assert_eq!(term("2 x + 3 = 4").unwrap(), "2 * x + 3 = 4");
+        assert_eq!(term("13 % 4 = 1").unwrap(), "13 % 4 = 1");
+    }
 }

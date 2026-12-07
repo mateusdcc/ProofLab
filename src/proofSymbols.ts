@@ -3,7 +3,7 @@ import { bracketReference, type ReferenceDoc } from "./proofReference"
 
 export function bindingReference(deckKey: string, entry: Entry, binder: Binder, subgoals: Subgoal[]): ReferenceDoc {
   const kind = entry.variables?.some((variable) => variable.id === binder.id) ? "Variable"
-    : subgoals.some((goal) => goal.label === binder.id) ? "Subgoal"
+    : subgoals.some((goal) => !goal.case && goal.label === binder.id) ? "Subgoal"
       : entry.hypotheses?.some((hypothesis) => hypothesis.id === binder.id) ? "Hypothesis" : "Local fact"
   const variable = kind === "Variable"
   return {

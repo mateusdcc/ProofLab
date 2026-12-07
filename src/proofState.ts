@@ -3,6 +3,10 @@ import type { Binder, CheckResult, Entry, Subgoal } from "./deck"
 export function previewSubgoals(text: string): Subgoal[] {
   return text.split("\n").flatMap((row, index) => {
     const match = /^( *)to show \[([A-Za-z]\w*)\]:\s*(.+?)\.?\s*$/i.exec(row)
+    const branch = /^( *)case (?:(zero)|successor as [A-Za-z]\w*,\s*\[[A-Za-z]\w*\]):\s*$/i.exec(row)
+    if (branch && branch[1].length % 2 === 0) {
+      return [{ line: index + 1, depth: branch[1].length / 2 + 1, label: branch[2] ? "Zero" : "Successor", target: "", case: true }]
+    }
     if (!match || match[1].length % 2 !== 0) return []
     return [{ line: index + 1, depth: match[1].length / 2 + 1, label: match[2], target: match[3] }]
   })
@@ -41,8 +45,9 @@ export function inspectProof(entry: Entry, text: string, subgoals: Subgoal[], re
   const final = (result?.states ?? []).findLast((state) => state.phase === "final")
   const before = (result?.states ?? []).filter((state) => state.phase === "before")
   const current = selected?.line === line
-    ? before.find((state) => state.line > line && subgoalPath(text, [selected], state.line).length > 0)
-      ?? before.filter((state) => state.line === line).at(1)
+    ? (selected.case ? before.find((state) => state.line === line)
+      : before.find((state) => state.line > line && subgoalPath(text, [selected], state.line).length > 0)
+        ?? before.filter((state) => state.line === line).at(1))
     : before.findLast((state) => state.line === line)
       ?? (selected ? before.findLast((state) => state.line > selected.line && state.line < line) : undefined)
       ?? before.find((state) => state.line > line)

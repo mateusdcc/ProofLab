@@ -20,7 +20,7 @@ const language = StreamLanguage.define({
     if (stream.match(methodPattern)) return "atom"
     if (stream.match(/^\d+(?:\/\d+)?|^½/)) return "number"
     if (stream.match(/^[\p{L}_][\p{L}\p{N}_]*/u)) return null
-    if (stream.match(/^[=+*/<>∧∨¬∃∀∈↔→≤≥−-]+/)) return "operator"
+    if (stream.match(/^[=+*/%^<>∧∨¬∃∀∈∣≠↔→≤≥−-]+/)) return "operator"
     stream.next()
     return null
   },
@@ -71,7 +71,7 @@ export default function ProofEditor(props: Props) {
           indentUnit.of("  "),
           indentService.of((context, position) => {
             if (context.lineAt(position).from === context.lineAt(position, -1).from) return null
-            return /^\s*To show \[[A-Za-z]\w*\]:\s*\S/i.test(context.lineAt(position, -1).text)
+            return /^\s*(?:To show \[[A-Za-z]\w*\]:\s*\S|Case (?:zero|successor as [A-Za-z]\w*,\s*\[[A-Za-z]\w*\]):\s*$)/i.test(context.lineAt(position, -1).text)
               ? context.lineIndent(position, -1) + context.unit : null
           }),
           keymap.of([indentWithTab, ...defaultKeymap, ...historyKeymap]),
@@ -93,14 +93,14 @@ export default function ProofEditor(props: Props) {
       const reference = context.matchBefore(/\[[A-Za-z0-9_]*$/)
       if (reference) {
         const prefix = context.state.doc.sliceString(0, context.pos)
-        const local = [...prefix.matchAll(/To show \[([A-Za-z]\w*)\]:|Introduce ([A-Za-z]\w*)\.|apart as ([A-Za-z]\w*),\s*([A-Za-z]\w*)\./gi)]
+        const local = [...prefix.matchAll(/To show \[([A-Za-z]\w*)\]:|Introduce ([A-Za-z]\w*)\.|apart as ([A-Za-z]\w*),\s*([A-Za-z]\w*)\.|Case successor as [A-Za-z]\w*,\s*\[([A-Za-z]\w*)\]:/gi)]
           .flatMap((match) => match.slice(1).filter(Boolean))
         return { from: reference.from, options: [...new Set([...current.current.references, ...local])].map((name) => ({ label: `[${name}]`, type: "variable" })) }
       }
       const line = context.state.doc.lineAt(context.pos)
       const text = line.text.slice(0, context.pos - line.from)
       const method = text.match(/(?:^\s*By\s+|,\s*by\s+|^\s*Therefore,\s*)([A-Za-z ]*)$/i)
-      const step = text.match(/^\s*([A-Za-z]+(?: +[A-Za-z]*)?)?$/)
+      const step = text.match(/^\s*([A-Za-z]+(?: +[A-Za-z]+)*[ ]*)?$/)
       if (!method && !step) return null
       const typed = method?.[1] ?? step?.[1] ?? ""
       if (!typed && !context.explicit) return null

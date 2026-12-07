@@ -182,6 +182,16 @@ kbd { font-size: 10px; padding: 2px 5px; line-height: 1.15; border: 1px solid va
 .editor-heading > span > svg { color: var(--accent); }
 .editor-heading .button { min-height: 23px; font-size: 10px; }
 .editor-heading .reference-launch { color: var(--accent); font-size: 11px; }
+.proof-guide { margin: 0 12px 9px; border: 1px solid var(--line); border-radius: 6px; background: var(--panel); }
+.proof-guide summary { display: flex; align-items: center; gap: 7px; cursor: pointer; list-style: none; padding: 7px 10px; color: var(--soft); font-size: 11px; font-weight: 650; }
+.proof-guide summary::-webkit-details-marker { display: none; }
+.proof-guide summary svg:first-child { color: var(--muted); }
+.proof-guide[open] summary svg:first-child { transform: rotate(90deg); }
+.proof-guide summary svg:nth-child(2) { color: var(--accent); }
+.proof-guide-content { max-height: min(31vh, 230px); overflow: auto; padding: 0 13px 10px; color: var(--soft); font-size: 12px; line-height: 1.6; }
+.proof-guide-content p { margin: 0; }
+.proof-guide-content p + p { margin-top: 7px; }
+.proof-guide-content code { background: var(--editor); color: var(--text); border-radius: 3px; padding: 1px 3px; overflow-wrap: anywhere; }
 .proof-editor { flex: 1; min-height: 0; display: flex; }
 .cm-editor { background: var(--editor); color: var(--text); width: 100%; min-width: 0; }
 .cm-editor.cm-focused { outline: none; }

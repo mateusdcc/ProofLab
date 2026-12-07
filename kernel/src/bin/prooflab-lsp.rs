@@ -69,6 +69,11 @@ fn main() -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
                         "Exact",
                         "Apply",
                         "Rewrite",
+                        "Chain",
+                        "Change goal to",
+                        "Induct on",
+                        "Case zero:",
+                        "Case successor as",
                         "Unfold",
                         "Introduce",
                         "Witness",
@@ -79,6 +84,7 @@ fn main() -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
                         "algebraically",
                         "reflexivity",
                         "assumption",
+                        "symmetry",
                     ]
                     .iter()
                     .map(|label| json!({"label":label,"kind":14}))

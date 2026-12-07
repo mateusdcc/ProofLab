@@ -23,7 +23,11 @@ The right inspector keeps the active Lean goal in **Goals**. **Symbols** include
 
 ## Deck format
 
+Open **Natural Numbers** from the command palette for a guided sequence of 48 exercises. Each exercise puts its proof guide above an empty editor. Later exercises can cite the proofs you completed earlier in the deck.
+
 Start with [Foundations](examples/foundations.toml) for 18 exercises and six worked examples. Worked examples have a book icon and come with a proof you can edit and inspect. Deck progress counts the exercises. Repeated `[[entries]]` tables specify the order. A theorem or proposition has a formal `goal`, optional typed `variables` and `hypotheses`, and an optional starter `proof`. A definition supplies a Lean `signature` and `value`. The `statement` field is the display text. An optional `latex` field provides exact MathJax notation, and `worked = true` labels a completed starter proof as a worked example. Keep the display statement consistent with the formal goal and hypotheses.
+
+The optional `guidance` field displays an exercise's docstring above the editor. Separate paragraphs with a blank line and enclose inline ProofScript in backticks. See the [Natural Numbers deck](examples/natural-numbers.toml) for examples.
 
 ```toml
 title = "Equations"

@@ -77,6 +77,7 @@ pub struct Subgoal {
     target: String,
     line: usize,
     depth: usize,
+    case: bool,
 }
 
 #[derive(Debug, Serialize)]
@@ -268,6 +269,18 @@ fn check_inner(request: &CheckRequest, model: &mut model::Model) -> Result<Check
         return Ok(result);
     }
     lean::verify(program, &mut result, active.kind == "definition");
+    for case in result.subgoals.iter_mut().filter(|goal| goal.case) {
+        if let Some(target) = result
+            .states
+            .iter()
+            .find(|state| {
+                state.line == case.line && state.phase == "before" && state.depth == case.depth + 1
+            })
+            .and_then(|state| state.text.lines().find_map(|line| line.strip_prefix("⊢ ")))
+        {
+            case.target = target.to_string();
+        }
+    }
     if result.status == "verified"
         && result
             .diagnostics

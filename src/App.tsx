@@ -1,11 +1,11 @@
-import { useEffect, useMemo, useRef, useState, type ChangeEvent } from "react"
+import { Fragment, useEffect, useMemo, useRef, useState, type ChangeEvent } from "react"
 import { isTauri, invoke } from "@tauri-apps/api/core"
 import { open } from "@tauri-apps/plugin-dialog"
 import {
   ArrowDown, ArrowRight, BookOpen, Braces, Check, CircleCheck, ChevronDown, ChevronRight, CircleAlert, CircleHelp,
   FolderOpen, Layers3, ListTree, Moon, PanelLeft, Play, Search, Settings2, Sparkles, Sun, Target, X,
 } from "lucide-react"
-import { checkProof, openDeckSource, previousFoundationsKey, starterDeck, stored, suggestProofLine, type CheckResult, type Deck, type Entry, type Proofs } from "./deck"
+import { checkProof, naturalNumbersDeck, openDeckSource, previousFoundationsKey, starterDeck, stored, suggestProofLine, type CheckResult, type Deck, type Entry, type Proofs } from "./deck"
 import { MathFormula } from "./components/MathFormula"
 import ProofEditor, { type EditorApi } from "./components/ProofEditor"
 import { Problems, ProofView } from "./components/ProofPanels"
@@ -28,7 +28,8 @@ const mod = mac ? "⌘" : "Ctrl"
 const sampleId = "linear_equation"
 
 function initialDeck() {
-  const saved = stored<{ source: string; filename: string } | null>("prooflab.deck", null)
+  const saved = stored<{ source: string; filename: string; bundled?: string } | null>("prooflab.deck", null)
+  if (saved?.bundled === naturalNumbersDeck.key) return naturalNumbersDeck
   try {
     return saved ? openDeckSource(saved.source, saved.filename) : starterDeck
   } catch {
@@ -59,6 +60,18 @@ function useLocalSave(key: string, value: unknown) {
     }
   }, [key, value])
   return error
+}
+
+function ProofGuide({ text }: { text: string }) {
+  return <details className="proof-guide" open>
+    <summary><ChevronRight size={13} /><BookOpen size={14} /> Proof guide</summary>
+    <div className="proof-guide-content">
+      {text.trim().split(/\n\s*\n/).map((paragraph, index) => <p key={index}>
+        {paragraph.split(/(`[^`]+`)/).map((part, partIndex) => part.startsWith("`") && part.endsWith("`") && part.length > 1
+          ? <code key={partIndex}>{part.slice(1, -1)}</code> : <Fragment key={partIndex}>{part}</Fragment>)}
+      </p>)}
+    </div>
+  </details>
 }
 
 function App() {
@@ -141,7 +154,7 @@ function App() {
     const context = snapshot.goals[0]?.context ?? snapshot.declared
     const binding = context.find((binder) => binder.id === name)
     if (binding) return bindingReference(deck.key, entry, binding, subgoals)
-    const subgoal = subgoals.findLast((goal) => goal.label === name && goal.line <= line)
+    const subgoal = subgoals.findLast((goal) => !goal.case && goal.label === name && goal.line <= line)
     if (subgoal) return bindingReference(deck.key, entry, { id: name, type: subgoal.target }, subgoals)
     const declaration = deck.entries.find((item) => item.id === name || "prooflab_" + item.id === name)
     if (declaration) return entryReference(deck, declaration, entry, session.verified)
@@ -216,7 +229,12 @@ function App() {
       setCollapsed([])
       setResult(null)
       setNotice("")
-      try { localStorage.setItem("prooflab.deck", JSON.stringify({ source: opened.source, filename: opened.filename })) }
+      try {
+        localStorage.setItem("prooflab.deck", JSON.stringify({
+          source: opened.source, filename: opened.filename,
+          bundled: opened.key === naturalNumbersDeck.key ? opened.key : undefined,
+        }))
+      }
       catch { setNotice("The deck is open for this session. Local storage is full or unavailable.") }
     } catch (problem) {
       setNotice(problem instanceof Error ? problem.message : String(problem))
@@ -250,9 +268,9 @@ function App() {
     }
   }
 
-  function loadStarter() {
+  function loadBundledDeck(bundledDeck: Deck) {
     setPalette(null)
-    if (deck.key !== starterDeck.key) importDeck(starterDeck.source, starterDeck.filename)
+    if (deck.key !== bundledDeck.key) importDeck(bundledDeck.source, bundledDeck.filename)
     else setNotice("")
   }
 
@@ -366,13 +384,15 @@ function App() {
               </div>
               {!!activeSubgoals.length && <div className="subgoal-stack">
                 {activeSubgoals.map((goal) => <button className="subgoal-row" style={{ paddingLeft: 20 + (goal.depth - 1) * 16 }} key={goal.line} onClick={() => reveal(goal.line)}>
-                  <span className="subgoal-arrow">↳</span><span className="subgoal-name">Subgoal</span><code>{goal.label}</code><strong><MathFormula text={goal.target} /></strong><ChevronDown size={13} className="subgoal-chevron" />
+                  <span className="subgoal-arrow">↳</span><span className="subgoal-name">{goal.case ? "Case" : "Subgoal"}</span><code>{goal.label}</code>
+                  {goal.target && <strong><MathFormula text={goal.target} /></strong>}<ChevronDown size={13} className="subgoal-chevron" />
                 </button>)}
               </div>}
             </section>
             {isDefinition ? <section className="definition-body"><div className="editor-heading"><Braces size={14} /> Definition</div><pre>{result?.lean?.split("\n").find((line) => line.startsWith(`def prooflab_${entry.id} `)) ?? `def prooflab_${entry.id} ${entry.signature} := ${entry.value}`}</pre></section>
               : <section className="editor-pane">
                 <div className="editor-heading"><span><Braces size={14} /> ProofScript</span><Button onClick={() => setPalette("docs")} title="ProofScript documentation" className="reference-launch"><CircleHelp size={13} /><span>Reference</span></Button></div>
+                {entry.guidance?.trim() && <ProofGuide key={`guide:${deck.key}:${entry.id}`} text={entry.guidance} />}
                 <ProofEditor key={`${deck.key}:${entry.id}`} text={source} references={references} diagnostics={diagnostics}
                   initialLine={entry.id === sampleId && deck.key === starterDeck.key && source === entry.proof ? 6 : 1}
                   onEdit={edit} onCursor={(line, column) => setCursor({ line, column })} onInspect={(line, column) => setInspected({ line, column })}
@@ -417,7 +437,8 @@ function App() {
         <CommandItem onSelect={() => setPalette("themes")}><Moon size={16} /> Change color theme</CommandItem>
         <CommandItem keywords={["docs", "help", "reference", "keywords"]} onSelect={() => setPalette("docs")}><BookOpen size={16} /> ProofScript documentation</CommandItem>
         <CommandItem disabled={isDefinition || activeTab !== "proof"} onSelect={() => setPalette("language")}><Braces size={16} /> Insert proof step</CommandItem>
-        <CommandItem onSelect={loadStarter}><BookOpen size={16} /> Open Foundations sample deck</CommandItem>
+        <CommandItem keywords={["learn", "tutorial", "academy"]} onSelect={() => loadBundledDeck(naturalNumbersDeck)}><BookOpen size={16} /> Open Natural Numbers deck</CommandItem>
+        <CommandItem onSelect={() => loadBundledDeck(starterDeck)}><BookOpen size={16} /> Open Foundations sample deck</CommandItem>
         {next && <CommandItem onSelect={() => select(next)}><ArrowDown size={16} /> Go to next proposition</CommandItem>}
       </CommandGroup>}
       {palette === "symbols" && <CommandGroup heading={deck.title}>{deck.entries.map((item) => <CommandItem key={item.id} value={`${item.title} ${item.id}`} onSelect={() => select(item)}>
@@ -436,6 +457,9 @@ function App() {
         {[
           ["From a hypothesis", "From [H1], we have "],
           ["Open a subgoal", "To show [S1]: "],
+          ["Induct on a natural number", "Induct on "],
+          ["Open the zero case", "Case zero:"],
+          ["Open the successor case", "Case successor as k, [IH]:"],
           ["Conclude algebraically", "Therefore, algebraically, "],
           ["Use a reference", "Use [H1]."],
           ["Introduce a hypothesis", "Introduce h."],

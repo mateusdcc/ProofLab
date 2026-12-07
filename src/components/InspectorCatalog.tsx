@@ -28,7 +28,7 @@ export function InspectorCatalog({ mode, deck, active, subgoals, context, verifi
     docs: propositions.filter((item) => item.section === section).map(deckItem),
   })) : [
     { name: "Local context", docs: context.map((binder) => ({ doc: bindingReference(deck.key, active, binder, subgoals), detail: binder.type })) },
-    { name: "Named subgoals", docs: subgoals.filter((goal) => !context.some((binder) => binder.id === goal.label)).map((goal) => ({
+    { name: "Named subgoals", docs: subgoals.filter((goal) => !goal.case && !context.some((binder) => binder.id === goal.label)).map((goal) => ({
       doc: bindingReference(deck.key, active, { id: goal.label, type: goal.target }, subgoals), detail: "Declared on line " + goal.line,
     })) },
     { name: "Definitions", docs: definitions.map(deckItem) },

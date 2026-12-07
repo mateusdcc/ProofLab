@@ -1,0 +1,82 @@
+title = "Foundations"
+
+[[entries]]
+id = "divides"
+section = "Foundations"
+kind = "definition"
+title = "Divisibility"
+statement = "a ∣ b ↔ ∃ k, b = a * k"
+signature = "(a b : Int) : Prop"
+value = "∃ k : Int, b = a * k"
+description = "An integer a divides b if b is an integer multiple of a."
+
+[[entries]]
+id = "even"
+section = "Foundations"
+kind = "definition"
+title = "Even integer"
+statement = "Even(n) ↔ ∃ k, n = 2k"
+signature = "(n : Int) : Prop"
+value = "∃ k : Int, n = 2 * k"
+description = "An integer is even if it is twice an integer."
+
+[[entries]]
+id = "linear_equation"
+section = "Algebra"
+kind = "theorem"
+title = "Solving a linear equation"
+statement = "2x + 3 = 4  ⟹  x = ½"
+goal = "x = 1 / 2"
+variables = [{ id = "x", type = "Rat" }]
+hypotheses = [{ id = "H1", type = "2 * x + 3 = 4" }]
+description = "Let x be a rational number."
+proof = '''
+-- First isolate the linear term.
+
+From [H1], we have 2x + 3 = 4.
+
+To show [S1]: 2x = 1.
+  From [H1], algebraically.
+
+-- Conclude algebraically from [S1].
+'''
+
+[[entries]]
+id = "addition_commutes"
+section = "Algebra"
+kind = "theorem"
+title = "Commutativity of addition"
+statement = "a + b = b + a"
+goal = "a + b = b + a"
+variables = [{ id = "a", type = "Int" }, { id = "b", type = "Int" }]
+description = "Let a and b be integers."
+
+[[entries]]
+id = "sum_even"
+section = "Algebra"
+kind = "theorem"
+title = "Sum of two even integers"
+statement = "Even(a) ∧ Even(b) ⟹ Even(a + b)"
+goal = "prooflab_even (a + b)"
+variables = [{ id = "a", type = "Int" }, { id = "b", type = "Int" }]
+hypotheses = [{ id = "H1", type = "prooflab_even a" }, { id = "H2", type = "prooflab_even b" }]
+
+[[entries]]
+id = "and_commutes"
+section = "Logic"
+kind = "theorem"
+title = "Conjunction commutes"
+statement = "P ∧ Q ⟹ Q ∧ P"
+goal = "Q ∧ P"
+variables = [{ id = "P", type = "Prop" }, { id = "Q", type = "Prop" }]
+hypotheses = [{ id = "H1", type = "P ∧ Q" }]
+
+[[entries]]
+id = "implication"
+section = "Logic"
+kind = "theorem"
+title = "Transitivity of implication"
+statement = "(P → Q) ∧ (Q → R) ⟹ (P → R)"
+goal = "P → R"
+variables = [{ id = "P", type = "Prop" }, { id = "Q", type = "Prop" }, { id = "R", type = "Prop" }]
+hypotheses = [{ id = "H1", type = "P → Q" }, { id = "H2", type = "Q → R" }]

@@ -2,7 +2,7 @@ import { AlertCircle, AlertTriangle, Check, ChevronRight, Clipboard, CodeXml, Co
 import { useLayoutEffect, useState, type RefObject } from "react"
 import { MathFormula } from "./MathFormula"
 import { Button, Tabs, TabsContent, TabsList, TabsTrigger } from "./ui/workspace"
-import { readableMath, type Binder, type CheckResult, type Deck, type Diagnostic, type Entry, type Subgoal } from "../deck"
+import { readableMath, type Binder, type CheckResult, type Deck, type Diagnostic, type Entry, type StepTrace, type Subgoal } from "../deck"
 import type { inspectProof } from "../proofState"
 import { bindingReference } from "../proofSymbols"
 import type { ReferenceDoc } from "../proofReference"
@@ -14,6 +14,7 @@ type ProofViewProps = {
   inspection: ReturnType<typeof inspectProof>
   result: CheckResult | null
   lean: string
+  step?: StepTrace
   tab: string
   pane: RefObject<HTMLElement | null>
   scrollTop: number
@@ -39,7 +40,28 @@ function ContextList({ context, open }: { context: Binder[]; open: (binder: Bind
   </button>)}</div>
 }
 
-export function ProofView({ deck, entry, inspection, result, lean, tab, pane, scrollTop, onTabChange, subgoals, verified, checking, reveal, openDoc, close }: ProofViewProps) {
+function StepTracePanel({ step }: { step: StepTrace }) {
+  return <details className="inspector-disclosure lean-step">
+    <summary><ChevronRight size={14} /> Step trace <small>Ln {step.line}</small></summary>
+    <div className="lean-step-body">
+      <div><h3>Before</h3><pre>{step.before}</pre></div>
+      <div><h3>Lean tactic</h3><pre>{step.tactic}</pre></div>
+      {step.reductions.length > 0 && <div><h3>Reduction replay</h3>
+        <ol>{step.reductions.map((reduction, index) => <li key={index}>
+          <span>{reduction.rule}</span><pre>{reduction.expression}</pre>
+        </li>)}</ol>
+      </div>}
+      {step.rewrites.length > 0 && <div><h3>Simplifier rewrites</h3>
+        <ol>{step.rewrites.map((rewrite, index) => <li key={index}><pre>{rewrite}</pre></li>)}</ol>
+      </div>}
+      <div><h3>After</h3>
+        {step.after.length ? <pre>{step.after.join("\n\n")}</pre> : <p>No remaining goals.</p>}
+      </div>
+    </div>
+  </details>
+}
+
+export function ProofView({ deck, entry, inspection, result, lean, step, tab, pane, scrollTop, onTabChange, subgoals, verified, checking, reveal, openDoc, close }: ProofViewProps) {
   const [copied, setCopied] = useState(false)
   useLayoutEffect(() => {
     const frame = window.requestAnimationFrame(() => {
@@ -117,6 +139,7 @@ export function ProofView({ deck, entry, inspection, result, lean, tab, pane, sc
             </section>)}</div>
           </details>}
         </>}
+        {step && <StepTracePanel step={step} />}
         {!isDefinition && subgoals.length > 0 && <details className="inspector-disclosure">
           <summary><ChevronRight size={14} /> Proof outline <small>{subgoals.length}</small></summary>
           <div className="outline-tree">

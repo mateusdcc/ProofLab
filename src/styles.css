@@ -303,6 +303,12 @@ kbd { font-size: 10px; padding: 2px 5px; line-height: 1.15; border: 1px solid va
 .lean-output-heading, .lean-output-heading span { display: flex; align-items: center; gap: 6px; font-size: 11px; }
 .lean-output-heading { justify-content: space-between; color: var(--accent); }
 .lean-output pre { white-space: pre-wrap; overflow-wrap: anywhere; color: var(--text); font-size: 11px; line-height: 1.7; }
+.lean-step-body { display: grid; gap: 13px; padding: 2px 2px 14px; }
+.lean-step-body h3 { margin: 0 0 5px; color: var(--muted); font-size: 11px; font-weight: 620; }
+.lean-step-body pre, .lean-step-body p { margin: 0; white-space: pre-wrap; overflow-wrap: anywhere; color: var(--text); font-size: 11px; line-height: 1.55; }
+.lean-step-body ol { display: grid; gap: 9px; padding-left: 22px; margin: 0; }
+.lean-step-body li::marker, .lean-step-body li span { color: var(--accent); font-size: 11px; }
+.lean-step-body li span { display: block; margin-bottom: 3px; }
 .done-text { color: var(--good) !important; }
 
 .statusbar { display: flex; justify-content: space-between; align-items: center; padding: 0 6px; background: var(--frame); border-top: 1px solid var(--line); color: var(--muted); font-size: 10px; overflow: hidden; }

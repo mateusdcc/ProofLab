@@ -1,6 +1,7 @@
-use crate::{CheckResult, Diagnostic, ProofState, language::Line};
+use crate::{CheckResult, Diagnostic, ProofState, Reduction, StepTrace, language::Line};
 use serde::Deserialize;
 use std::{
+    collections::HashMap,
     io::{Read, Seek, Write},
     path::PathBuf,
     process::{Command, Stdio},
@@ -13,10 +14,21 @@ pub(crate) struct Program {
 }
 
 impl Program {
-    pub(crate) fn new() -> Self {
+    pub(crate) fn new(explain: bool) -> Self {
         let mut program = Self { lines: Vec::new() };
+        program.push("import Init", None);
+        if explain {
+            program
+                .lines
+                .extend(include_str!("trace.lean").lines().map(|lean| Line {
+                    lean: lean.to_string(),
+                    source: None,
+                    phase: None,
+                    display: false,
+                }));
+        }
         program.push(
-            "import Init\n\nset_option autoImplicit false\nset_option maxHeartbeats 200000",
+            "\nset_option autoImplicit false\nset_option maxHeartbeats 200000",
             None,
         );
         program
@@ -64,6 +76,15 @@ struct Message {
     data: String,
     pos: Option<Position>,
     severity: String,
+    #[serde(default)]
+    kind: String,
+}
+
+#[derive(Default)]
+struct StepDetails {
+    after: Option<Vec<String>>,
+    reductions: Vec<Reduction>,
+    rewrites: Vec<String>,
 }
 
 pub(crate) fn verify(program: Program, result: &mut CheckResult, definition: bool) {
@@ -110,7 +131,7 @@ fn run(program: Program, result: &mut CheckResult, definition: bool) -> Result<(
     let mut stdout = String::new();
     let mut stderr = String::new();
     output
-        .take(2_000_000)
+        .take(8_000_000)
         .read_to_string(&mut stdout)
         .map_err(io_error)?;
     errors
@@ -121,6 +142,7 @@ fn run(program: Program, result: &mut CheckResult, definition: bool) -> Result<(
     let mut open = false;
     let mut trusted = false;
     let mut fallback = None;
+    let mut trace = HashMap::<usize, StepDetails>::new();
     for raw in stdout.lines() {
         let Ok(message) = serde_json::from_str::<Message>(raw) else {
             continue;
@@ -137,6 +159,30 @@ fn run(program: Program, result: &mut CheckResult, definition: bool) -> Result<(
         if phase == Some("axioms") && message.severity == "information" {
             trusted = approved_axioms(&message.data);
             continue;
+        }
+        if message.severity == "information" && origin.and_then(|row| row.source).is_some() {
+            match phase {
+                Some("step") => {
+                    trace.entry(line).or_default().after = serde_json::from_str(&message.data).ok();
+                    continue;
+                }
+                Some("reduction") => {
+                    trace.entry(line).or_default().reductions =
+                        serde_json::from_str(&message.data).unwrap_or_default();
+                    continue;
+                }
+                _ if message.kind == "trace" => {
+                    let rewrites = message
+                        .data
+                        .split("[Meta.Tactic.simp.rewrite] ")
+                        .skip(1)
+                        .filter(|step| step.contains("==>") && !step.contains("perm rejected"))
+                        .take(12)
+                        .map(|step| step.trim().chars().take(1800).collect());
+                    trace.entry(line).or_default().rewrites.extend(rewrites);
+                }
+                _ => {}
+            }
         }
         if let Some(phase) = phase
             && phase != "axioms"
@@ -233,6 +279,39 @@ fn run(program: Program, result: &mut CheckResult, definition: bool) -> Result<(
         ));
     }
     result.states.sort_by_key(|state| state.line);
+    let failed_line = result
+        .diagnostics
+        .iter()
+        .filter(|item| item.severity == "error")
+        .map(|item| item.line)
+        .min();
+    let mut tactics = HashMap::<usize, Vec<&str>>::new();
+    for row in &program.lines {
+        if let Some(line) = row.source
+            && row.display
+            && row.lean.starts_with("  ")
+        {
+            tactics.entry(line).or_default().push(row.lean.trim_start());
+        }
+    }
+    for state in result.states.iter().filter(|state| state.phase == "before") {
+        if failed_line.is_some_and(|line| state.line >= line) {
+            continue;
+        }
+        if let Some(step) = trace.remove(&state.line)
+            && let Some(after) = step.after
+            && let Some(tactic) = tactics.remove(&state.line)
+        {
+            result.steps.push(StepTrace {
+                line: state.line,
+                tactic: tactic.join("\n"),
+                before: state.text.clone(),
+                after,
+                reductions: step.reductions,
+                rewrites: step.rewrites,
+            });
+        }
+    }
     Ok(())
 }
 

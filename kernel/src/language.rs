@@ -150,15 +150,25 @@ impl Compiled {
         }));
     }
 
-    fn trace(&mut self, depth: usize, source: Option<usize>, phase: &'static str) {
+    fn probe(
+        &mut self,
+        depth: usize,
+        source: Option<usize>,
+        tactic: &str,
+        phase: Option<&'static str>,
+    ) {
         if let Some(source) = source {
             self.lines.push(Line {
-                lean: format!("{}trace_state", "  ".repeat(depth)),
+                lean: format!("{}{tactic}", "  ".repeat(depth)),
                 source: Some(source),
-                phase: Some(phase),
+                phase,
                 display: false,
             });
         }
+    }
+
+    fn trace(&mut self, depth: usize, source: Option<usize>, phase: &'static str) {
+        self.probe(depth, source, "trace_state", Some(phase));
     }
 }
 
@@ -172,7 +182,15 @@ struct Frame {
 }
 
 pub fn lint(source: &str) -> Vec<Diagnostic> {
-    compile(source, HashMap::new(), "", &mut Model::new(false), false).diagnostics
+    compile(
+        source,
+        HashMap::new(),
+        "",
+        &mut Model::new(false),
+        false,
+        false,
+    )
+    .diagnostics
 }
 
 pub(crate) fn compile(
@@ -181,6 +199,7 @@ pub(crate) fn compile(
     target: &str,
     model: &mut Model,
     checking: bool,
+    explain: bool,
 ) -> Compiled {
     let mut output = Compiled {
         lines: Vec::new(),
@@ -300,7 +319,23 @@ pub(crate) fn compile(
         match statement(trimmed, frame, model, lint_only, line) {
             Ok(tactic) => {
                 output.trace(level + 1, at, "before");
+                if explain {
+                    if tactic == "rfl" || tactic.ends_with(" from by rfl)") {
+                        output.probe(level + 1, at, "prooflab_internal_reduce", Some("reduction"));
+                    }
+                    if matches!(tactic.as_str(), "simp" | "simp_all") {
+                        output.probe(
+                            level + 1,
+                            at,
+                            "set_option trace.Meta.Tactic.simp.rewrite true in",
+                            None,
+                        );
+                    }
+                }
                 output.push(level + 1, at, &tactic);
+                if explain {
+                    output.probe(level + 1, at, "prooflab_internal_after", Some("step"));
+                }
                 frame.empty = false;
                 frame.line = line;
             }

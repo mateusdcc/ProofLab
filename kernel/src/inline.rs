@@ -21,6 +21,7 @@ pub fn inline_completion(mut request: InlineRequest) -> Option<String> {
         return None;
     }
     request.context.use_model = false;
+    request.context.trace_steps = false;
     let before = check(&request.context);
     if before.status != "open" || has_pending_model(&before) {
         return None;

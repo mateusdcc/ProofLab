@@ -31,6 +31,7 @@ fn next_line(params: &Value, source: &str, workspace: &Workspace) -> Option<Valu
             proof: earlier.join("\n"),
             proofs: HashMap::new(),
             use_model: false,
+            trace_steps: false,
         },
         indent,
         following: lines.collect::<Vec<_>>().join("\n"),

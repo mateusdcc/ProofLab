@@ -241,7 +241,7 @@ function App() {
       } catch (problem) {
         if (job !== latestJob.current) return
         setResult({
-          status: "unavailable", states: [], subgoals: [], translated: 0, lean: "",
+          status: "unavailable", states: [], steps: [], subgoals: [], translated: 0, lean: "",
           diagnostics: [{ line: 1, severity: "error", source: "ProofLab", message: String(problem instanceof Error ? problem.message : problem) }],
         })
       } finally {
@@ -501,6 +501,7 @@ function App() {
 
       {viewerOpen && <ProofView deck={deck} verified={session.verified} openDoc={openDoc} entry={entry}
         inspection={inspection} result={result} lean={result?.lean || goalTrace?.result.lean || ""}
+        step={goalTrace?.result.steps?.findLast((step) => step.line <= inspectedLine)}
         tab={inspectorTab} pane={inspectorPane} scrollTop={inspectorScroll.current.get(inspectorTabKey) ?? 0}
         onTabChange={(tab) => { rememberInspectorScroll(); setInspectorTab(tab) }}
         subgoals={subgoals} checking={checking} reveal={reveal}

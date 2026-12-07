@@ -18,6 +18,12 @@ pub struct CheckRequest {
     pub proofs: HashMap<String, String>,
     #[serde(default)]
     pub use_model: bool,
+    #[serde(default = "default_trace_steps")]
+    pub trace_steps: bool,
+}
+
+fn default_trace_steps() -> bool {
+    true
 }
 
 #[derive(Clone, Debug, Deserialize)]
@@ -86,6 +92,7 @@ pub struct CheckResult {
     lean: String,
     diagnostics: Vec<Diagnostic>,
     states: Vec<ProofState>,
+    steps: Vec<StepTrace>,
     subgoals: Vec<Subgoal>,
     translated: usize,
 }
@@ -96,6 +103,22 @@ struct ProofState {
     depth: usize,
     text: String,
     phase: &'static str,
+}
+
+#[derive(Debug, Serialize, Deserialize)]
+struct Reduction {
+    rule: String,
+    expression: String,
+}
+
+#[derive(Debug, Serialize)]
+struct StepTrace {
+    line: usize,
+    tactic: String,
+    before: String,
+    after: Vec<String>,
+    reductions: Vec<Reduction>,
+    rewrites: Vec<String>,
 }
 
 pub fn check(request: &CheckRequest) -> CheckResult {
@@ -118,6 +141,7 @@ pub fn check(request: &CheckRequest) -> CheckResult {
         lean: String::new(),
         diagnostics: vec![Diagnostic::new(1, "error", "ProofScript", message)],
         states: Vec::new(),
+        steps: Vec::new(),
         subgoals: Vec::new(),
         translated: 0,
     })
@@ -149,7 +173,8 @@ fn check_inner(request: &CheckRequest, model: &mut model::Model) -> Result<Check
         .position(|entry| entry.id == request.active)
         .ok_or_else(|| "The selected entry is missing.".to_string())?;
     let active = &deck.entries[index];
-    let mut program = lean::Program::new();
+    let explain = request.trace_steps && active.kind != "definition";
+    let mut program = lean::Program::new(explain);
     let mut diagnostics = Vec::new();
     let mut subgoals = Vec::new();
     let mut needed = HashSet::new();
@@ -229,7 +254,14 @@ fn check_inner(request: &CheckRequest, model: &mut model::Model) -> Result<Check
             request.proofs.get(&entry.id).unwrap_or(&entry.proof)
         };
         model.set_active(is_active);
-        let mut output = language::compile(source, scope, &target, model, is_active);
+        let mut output = language::compile(
+            source,
+            scope,
+            &target,
+            model,
+            is_active,
+            explain && is_active,
+        );
         if !is_active && !output.diagnostics.is_empty() {
             return Err(format!(
                 "Check the earlier proposition [{}] before using it.",
@@ -258,6 +290,7 @@ fn check_inner(request: &CheckRequest, model: &mut model::Model) -> Result<Check
         lean: program.display(),
         diagnostics,
         states: Vec::new(),
+        steps: Vec::new(),
         subgoals,
         translated: model.translated,
     };

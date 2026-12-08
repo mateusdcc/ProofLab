@@ -12,6 +12,7 @@ import { keywordOptions, keywordPattern, methodOptions, methodPattern, type Refe
 import { referenceHover } from "./referenceHover"
 import { inlineGoalAnnotations, setInlineGoalAnnotations } from "./inlineGoals"
 import { proofCaseHeader } from "../proofState"
+import { expandUnicodeOnSpace, unicodeCompletion } from "./proofUnicode"
 
 const language = StreamLanguage.define({
   token(stream) {
@@ -83,6 +84,7 @@ export default function ProofEditor(props: Props) {
           keymap.of([indentWithTab, ...defaultKeymap, ...historyKeymap]),
           EditorView.lineWrapping, language, syntaxHighlighting(highlight),
           placeholder("Write a proof step…"),
+          expandUnicodeOnSpace,
           autocompletion({ override: [complete], activateOnTyping: true }),
           referenceHover((name, line) => current.current.resolveReference(name, line), (doc) => current.current.openDoc(doc), (doc) => current.current.onHoverType(doc)),
           inlineGoalAnnotations,
@@ -100,6 +102,8 @@ export default function ProofEditor(props: Props) {
       const line = context.state.doc.lineAt(context.pos)
       const text = line.text.slice(0, context.pos - line.from)
       if (text.trimStart().startsWith("--")) return null
+      const unicode = unicodeCompletion(context)
+      if (unicode) return unicode.options.length ? unicode : null
       const contextual = /^(?:case\s|cases on\s|from\s|take\s|use\s|exact\s|apply\s|rewrite\s|unfold\s|chain\s|witness\s|change goal to\s|to show .+:|induct on\s)/i.test(text.trimStart())
         || /^(?:split|introduce|left|right|witness|by\s|therefore,)/i.test(text.trimStart())
         || /,\s*by\s/i.test(text)

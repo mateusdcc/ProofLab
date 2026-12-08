@@ -21,6 +21,10 @@ Use [h].
 - **Witness** provides a value for an existential goal. **Take** extracts a witness and its proof from an existential hypothesis.
 - **Rewrite** changes a target or local fact using an equality. Hover over a keyword to open its examples.
 
+## Type mathematical symbols
+
+Type a backslash followed by a name, such as `\not`, `\or`, `\and`, `\forall`, or `\exists`. Press **Enter** to choose a completion, or **Space** after an exact name to insert the symbol and keep typing. The proof contains the mathematical character.
+
 ## Follow a goal through a proof
 
 The tutorial’s “Carry a witness to a different predicate” starts with `some : ∃ x : A, P x`, `rule : ∀ x : A, P x → Q x`, and target $\exists x : A, Q(x)$.

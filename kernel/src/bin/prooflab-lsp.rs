@@ -2,7 +2,10 @@ use lsp_server::{Connection, Message, Notification, Response};
 use prooflab_kernel::{ArgumentRequest, CheckRequest, InlineRequest};
 use serde::Deserialize;
 use serde_json::{Value, json};
-use std::{collections::HashMap, sync::Arc};
+use std::{
+    collections::HashMap,
+    sync::{Arc, LazyLock},
+};
 
 #[derive(Deserialize)]
 struct Workspace {
@@ -10,13 +13,70 @@ struct Workspace {
     active: String,
 }
 
-fn argument_items(params: &Value, source: &str, workspace: &Workspace) -> Option<Vec<Value>> {
-    let position = &params["position"];
-    let line = position["line"].as_u64()?;
-    let character = position["character"].as_u64()? as usize;
+#[derive(Deserialize)]
+struct UnicodeSymbol {
+    symbol: String,
+    label: String,
+    aliases: Vec<String>,
+}
+
+static UNICODE_SYMBOLS: LazyLock<Vec<UnicodeSymbol>> = LazyLock::new(|| {
+    serde_json::from_str(include_str!("../unicode-input.json"))
+        .expect("valid Unicode abbreviations")
+});
+
+fn cursor_prefix(params: &Value, source: &str) -> Option<(u64, String)> {
+    let line = params["position"]["line"].as_u64()?;
+    let character = params["position"]["character"].as_u64()? as usize;
     let row = source.split('\n').nth(line as usize)?;
-    let before =
+    let prefix =
         String::from_utf16(&row.encode_utf16().take(character).collect::<Vec<_>>()).ok()?;
+    Some((line, prefix))
+}
+
+fn unicode_items(params: &Value, source: &str) -> Option<Vec<Value>> {
+    let (line, before) = cursor_prefix(params, source)?;
+    if before.trim_start().starts_with("--") {
+        return None;
+    }
+    let (prefix, abbreviation) = before.rsplit_once('\\')?;
+    if !abbreviation
+        .bytes()
+        .all(|byte| byte.is_ascii_alphanumeric() || byte == b'_')
+    {
+        return None;
+    }
+    let typed = abbreviation.to_ascii_lowercase();
+    let from = prefix.encode_utf16().count();
+    let position = &params["position"];
+    Some(
+        UNICODE_SYMBOLS
+            .iter()
+            .flat_map(|symbol| {
+                symbol
+                    .aliases
+                    .iter()
+                    .filter(|alias| alias.starts_with(&typed))
+                    .map(|alias| {
+                        json!({
+                            "label": format!("\\{alias}"),
+                            "kind": 12,
+                            "detail": format!("{} · {}", symbol.symbol, symbol.label),
+                            "sortText": format!("{}{}", u8::from(alias != &typed), alias),
+                            "textEdit": {
+                                "newText": symbol.symbol,
+                                "range": {"start":{"line":line,"character":from},"end":position},
+                            },
+                        })
+                    })
+            })
+            .collect(),
+    )
+}
+
+fn argument_items(params: &Value, source: &str, workspace: &Workspace) -> Option<Vec<Value>> {
+    let (line, before) = cursor_prefix(params, source)?;
+    let position = &params["position"];
     let result = serde_json::to_value(prooflab_kernel::argument_completion(&ArgumentRequest {
         deck: workspace.deck.clone(),
         active: workspace.active.clone(),
@@ -155,7 +215,7 @@ fn main() -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
     let (connection, threads) = Connection::stdio();
     let params = connection.initialize(json!({
         "textDocumentSync": 1,
-        "completionProvider": {"triggerCharacters": [" ", "[", "(", ",", "."]},
+        "completionProvider": {"triggerCharacters": [" ", "[", "(", ",", ".", "\\"]},
         "hoverProvider": true,
         "inlineCompletionProvider": true,
     }))?;
@@ -186,12 +246,12 @@ fn main() -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
                         let context = source.as_deref().zip(workspace.as_deref());
                         let result = match request.method.as_str() {
                             "textDocument/completion" => json!(
-                                context
-                                    .and_then(|(source, workspace)| argument_items(
-                                        &request.params,
-                                        source,
-                                        workspace
-                                    ))
+                                source
+                                    .as_deref()
+                                    .and_then(|source| unicode_items(&request.params, source))
+                                    .or_else(|| context.and_then(|(source, workspace)| {
+                                        argument_items(&request.params, source, workspace)
+                                    }))
                                     .unwrap_or_else(keyword_items)
                             ),
                             "textDocument/inlineCompletion" => context

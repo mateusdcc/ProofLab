@@ -2,7 +2,6 @@ import { spawn } from "node:child_process"
 import { fileURLToPath } from "node:url"
 import { defineConfig, type Plugin } from "vite"
 import react from "@vitejs/plugin-react"
-import { bookMarketplace } from "./tools/book-marketplace"
 
 function localKernel(): Plugin {
   const executable = fileURLToPath(new URL(`./target/debug/prooflab-check${process.platform === "win32" ? ".exe" : ""}`, import.meta.url))
@@ -52,7 +51,7 @@ function localKernel(): Plugin {
 }
 
 export default defineConfig({
-  plugins: [react(), localKernel(), bookMarketplace()],
+  plugins: [react(), localKernel()],
   // NewCM glyph modules register with the same MathJax instance as the renderer.
   optimizeDeps: { exclude: ["@mathjax/src", "@mathjax/mathjax-newcm-font"] },
   server: { port: 1420, strictPort: true },

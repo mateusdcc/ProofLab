@@ -13,7 +13,7 @@
     "windows": [
       { "title": "ProofLab", "width": 1440, "height": 920, "minWidth": 760, "minHeight": 620, "titleBarStyle": "Overlay", "hiddenTitle": true, "trafficLightPosition": { "x": 16, "y": 19 } }
     ],
-    "security": { "csp": "default-src 'self'; style-src 'self' 'unsafe-inline'; script-src 'self'; font-src 'self'; img-src 'self' data:; connect-src ipc: http://ipc.localhost" }
+    "security": { "csp": "default-src 'self'; style-src 'self' 'unsafe-inline'; script-src 'self'; font-src 'self'; img-src 'self' data:; connect-src ipc: http://ipc.localhost https://api.github.com https://raw.githubusercontent.com" }
   },
   "bundle": { "active": true, "targets": "all", "icon": ["icons/icon.png", "icons/icon.icns", "icons/icon.ico"] }
 }

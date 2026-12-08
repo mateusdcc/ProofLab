@@ -25,7 +25,7 @@ The right inspector keeps the active Lean goal in **Goals**. **Symbols** include
 
 Open **Marketplace** to browse the GitHub catalog, see a book’s prerequisites, and install it with its required books. Use the book switcher to return to any installed book. Drafts and verified exercises belong to the book where they were written, including when that book appears as a prerequisite.
 
-The catalog and initial books are private. Sign in with `gh auth login` and use an account with access. The app downloads manifests and TOML decks from the pinned commits in the catalog. It installs the complete dependency graph in order and checks cited proofs with Lean. [Marketplace repository](https://github.com/mateusdcc/prooflab-marketplace)
+The default catalog is `mateusdcc/prooflab-marketplace`. Use **Settings → Marketplace** to enter any public GitHub repository with `catalog.json` at the root of its default branch. ProofLab downloads public manifests and TOML decks from the pinned commits in that catalog. It installs the complete dependency graph in order and checks cited proofs with Lean. [Marketplace repository](https://github.com/mateusdcc/prooflab-marketplace)
 
 For a book that needs real numbers, finite sums and products, or Mathlib tactics, use the **Install Mathlib runtime** button. ProofLab installs a pinned Mathlib 4.36.0 project in `~/.local/share/prooflab/mathlib` or under your `XDG_DATA_HOME`. For a separately prepared project, set `PROOFLAB_MATHLIB_PROJECT` before launching. [Mathlib cache documentation](https://github.com/leanprover-community/mathlib4/tree/v4.36.0#downloading-cached-build-files)
 

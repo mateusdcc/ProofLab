@@ -2397,7 +2397,6 @@ dependencies = [
  "tauri-build",
  "tauri-plugin-dialog",
  "tauri-plugin-store",
- "wait-timeout",
 ]
 
 [[package]]

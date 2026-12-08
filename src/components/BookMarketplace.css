@@ -45,3 +45,9 @@
 
 .book-origin { margin: 8px 8px 0; border-bottom: 1px solid var(--line); padding: 5px 3px; color: var(--accent-light); font-size: 11px; font-weight: 630; }
 @media (max-width: 480px) { .title-actions .check-button > span:not(.check-spinner) { display: none; } }
+.marketplace-settings label { display: grid; gap: var(--component-gap); color: var(--soft); }
+.marketplace-settings label input { width: 100%; min-height: var(--row-height); padding: 6px 8px; border: 1px solid var(--line); border-radius: var(--corner); background: var(--editor); color: var(--text); font: 12px var(--mono); }
+.marketplace-settings label input:focus-visible { outline: 1px solid var(--accent); }
+.marketplace-settings label input[aria-invalid="true"] { border-color: var(--bad); }
+.marketplace-settings .catalog-error { color: var(--bad); }
+.marketplace-settings-actions { display: flex; gap: var(--component-gap); flex-wrap: wrap; }

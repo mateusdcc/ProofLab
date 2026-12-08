@@ -2,7 +2,7 @@ import { useEffect, useMemo, useState } from "react"
 import { BookOpen, Check, ChevronDown, CircleAlert, Download, GitCommit, Library, RefreshCw, Search, Store } from "lucide-react"
 import { naturalNumbersDeck, starterDeck, type Deck } from "../deck"
 import {
-  composeBook, errorMessage, fetchBookCatalog, installBook, installPlan, isExercise, marketplaceRepository,
+  composeBook, errorMessage, fetchBookCatalog, installBook, installPlan, isExercise,
   readBookSession, sameEdition, type BookLibrary, type ListedBook, type ReadingDeck,
 } from "../books"
 import { Button } from "./ui/workspace"
@@ -43,7 +43,8 @@ export function BookSwitcher({ deck, library, recentImport, onSelect, onImport, 
   </div>
 }
 
-export function BookMarketplace({ library, onLibraryChange, onOpen }: {
+export function BookMarketplace({ repository, library, onLibraryChange, onOpen }: {
+  repository: string
   library: BookLibrary
   onLibraryChange: (library: BookLibrary) => void
   onOpen: (id: string) => void
@@ -61,19 +62,21 @@ export function BookMarketplace({ library, onLibraryChange, onOpen }: {
 
   useEffect(() => {
     let active = true
-    fetchBookCatalog().then((books) => { if (active) setCatalog(books) }).catch((reason: unknown) => {
+    fetchBookCatalog(repository).then((books) => { if (active) setCatalog(books) }).catch((reason: unknown) => {
       if (active) setError(errorMessage(reason))
     }).finally(() => { if (active) setLoading(false) })
     return () => { active = false }
-  }, [revision])
+  }, [repository, revision])
 
   const installedBooks = useMemo(() => Object.values(library).sort((a, b) => a.manifest.title.localeCompare(b.manifest.title)), [library])
   const byId = new Map(catalog.map((book) => [book.id, book]))
   const list: ListedBook[] = (pane === "installed" ? installedBooks : catalog).filter((book) =>
     [book.id, book.manifest?.title, book.manifest?.description].some((part) => part?.toLocaleLowerCase().includes(query.trim().toLocaleLowerCase())))
   const active = list.find((book) => book.id === selected) ?? list[0]
-  const local = active && Object.hasOwn(library, active.id) ? library[active.id] : undefined
-  const release = active ? byId.get(active.id) ?? active : undefined
+  const installed = active && Object.hasOwn(library, active.id) ? library[active.id] : undefined
+  const local = installed?.repository === active?.repository ? installed : undefined
+  const listed = active ? byId.get(active.id) : undefined
+  const release = listed?.repository === active?.repository ? listed ?? active : active
   const manifest = active?.manifest ?? local?.manifest
   const plan = useMemo(() => {
     if (!release) return { ordered: [], message: "" }
@@ -176,6 +179,6 @@ export function BookMarketplace({ library, onLibraryChange, onOpen }: {
         </div>
       </section>}
     </div>
-    <footer className="marketplace-footer"><span>GitHub catalog</span> <code>{marketplaceRepository}</code></footer>
+    <footer className="marketplace-footer"><span>GitHub catalog</span> <code>{repository}</code></footer>
   </section>
 }

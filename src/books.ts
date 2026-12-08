@@ -1,12 +1,10 @@
-import { invoke, isTauri } from "@tauri-apps/api/core"
 import { stringify } from "smol-toml"
 import { parseDeck, stored, type Deck, type Entry, type Proofs } from "./deck"
+import { githubRepository } from "./bookSource"
 
-export const marketplaceRepository = "mateusdcc/prooflab-marketplace"
 const libraryKey = "prooflab.book-library.v1"
 const progressKey = "prooflab.book-progress.v1"
 const bookId = /^[a-z][a-z0-9-]{0,63}$/
-const repoName = /^[A-Za-z0-9][A-Za-z0-9-]{0,38}\/[A-Za-z0-9_.-]{1,100}$/
 const pinnedRef = /^[0-9a-f]{40}$/
 const deckPath = /^(?:[A-Za-z0-9_-]+\/)*[A-Za-z0-9_-][A-Za-z0-9_.-]*\.toml$/
 
@@ -49,13 +47,13 @@ export function parseBookCatalog(value: unknown): BookLink[] {
   const seen = new Set<string>()
   return catalog.books.map((value: unknown) => {
     const { id, repository, ref } = object(value)
+    const slug = githubRepository(repository)
     if (typeof id !== "string" || !bookId.test(id) || seen.has(id)) throw new Error("Every book in the catalog needs a unique book ID.")
-    if (typeof repository !== "string" || !repoName.test(repository) || /\/\.{1,2}$/.test(repository)
-      || typeof ref !== "string" || !pinnedRef.test(ref)) {
+    if (!slug || typeof ref !== "string" || !pinnedRef.test(ref)) {
       throw new Error(`Book ${id} needs a GitHub repository and a 40-character commit SHA.`)
     }
     seen.add(id)
-    return { id, repository, ref }
+    return { id, repository: slug, ref }
   })
 }
 
@@ -72,23 +70,54 @@ export function parseBookManifest(value: unknown, expectedId: string): BookManif
   return { schemaVersion, id, title, description, deck, requires, runtime }
 }
 
-async function githubFile(repository: string, ref: string, path: string): Promise<string> {
-  if (isTauri()) return invoke("read_book_file", { repository, gitRef: ref, path })
-  const response = await fetch("/api/books/github", {
-    method: "POST", headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({ repository, ref, path }),
-  })
-  if (!response.ok) throw new Error((await response.text()) || "The GitHub catalog could not be read.")
-  return response.text()
+async function githubFile(repository: string, path: string, ref?: string): Promise<string> {
+  const location = ref
+    ? `https://raw.githubusercontent.com/${repository}/${ref}/${path}`
+    : `https://api.github.com/repos/${repository}/contents/${path}`
+  const controller = new AbortController()
+  const deadline = window.setTimeout(() => controller.abort(), 20_000)
+  const limit = 1_048_576
+  try {
+    const response = await fetch(location, {
+      credentials: "omit", signal: controller.signal,
+      cache: ref ? "default" : "no-store",
+      headers: ref ? undefined : { Accept: "application/vnd.github.raw+json" },
+    })
+    if (!response.ok) {
+      if (response.status === 403 || response.status === 429) throw new Error("GitHub denied or rate-limited this request. Try refreshing later.")
+      throw new Error(`Couldn’t read ${path} in ${repository} (HTTP ${response.status}). Check that the repository and file are public.`)
+    }
+    if (Number(response.headers.get("content-length")) > limit) throw new Error("Each marketplace file must be 1 MB or smaller.")
+    const reader = response.body?.getReader()
+    if (!reader) throw new Error("GitHub returned an empty response.")
+    const decoder = new TextDecoder("utf-8", { fatal: true })
+    let bytes = 0
+    let text = ""
+    for (;;) {
+      const { done, value } = await reader.read()
+      if (done) return text + decoder.decode()
+      bytes += value.length
+      if (bytes > limit) {
+        await reader.cancel()
+        throw new Error("Each marketplace file must be 1 MB or smaller.")
+      }
+      text += decoder.decode(value, { stream: true })
+    }
+  } catch (problem) {
+    if (controller.signal.aborted) throw new Error("GitHub did not respond in time. Try refreshing the marketplace.")
+    throw problem
+  } finally {
+    window.clearTimeout(deadline)
+  }
 }
 
-export async function fetchBookCatalog(): Promise<ListedBook[]> {
-  const links = parseBookCatalog(JSON.parse(await githubFile(marketplaceRepository, "main", "catalog.json")))
+export async function fetchBookCatalog(repository: string): Promise<ListedBook[]> {
+  const links = parseBookCatalog(JSON.parse(await githubFile(repository, "catalog.json")))
   const listed: ListedBook[] = []
   for (let index = 0; index < links.length; index += 8) {
     const batch = await Promise.all(links.slice(index, index + 8).map(async (link): Promise<ListedBook> => {
       try {
-        const manifest = parseBookManifest(JSON.parse(await githubFile(link.repository, link.ref, "book.json")), link.id)
+        const manifest = parseBookManifest(JSON.parse(await githubFile(link.repository, "book.json", link.ref)), link.id)
         return { ...link, manifest }
       } catch (problem) {
         return { ...link, error: errorMessage(problem) }
@@ -169,16 +198,25 @@ export function composeBook(library: BookLibrary, id: string): ReadingDeck {
 
 export function installPlan(id: string, catalog: ListedBook[], library: BookLibrary) {
   const listed = new Map(catalog.map((book) => [book.id, book]))
+  if (!listed.has(id)) return installedBooks(library, id)
   return resolveBooks(id, (name) => {
     const link = listed.get(name)
     const installed = Object.hasOwn(library, name) ? library[name] : undefined
-    if (!link || (!link.manifest && sameEdition(link, installed))) return installed
+    if (!link) return undefined
+    if (installed && !sameRepository(installed, link)) {
+      throw new Error(`Book ID ${name} is already installed from ${installed.repository}. This catalog lists ${link.repository} under the same ID.`)
+    }
+    if (!link.manifest && sameEdition(link, installed)) return installed
     return link
   })
 }
 
+function sameRepository(a: BookLink, b: BookLink) {
+  return a.repository.toLowerCase() === b.repository.toLowerCase()
+}
+
 export function sameEdition(a: BookLink | undefined, b: BookLink | undefined) {
-  return !!(a && b && a.repository === b.repository && a.ref === b.ref)
+  return !!(a && b && sameRepository(a, b) && a.ref === b.ref)
 }
 
 export async function installBook(id: string, catalog: ListedBook[]) {
@@ -187,11 +225,17 @@ export async function installBook(id: string, catalog: ListedBook[]) {
   const editions = await Promise.all(plan.map(async (book): Promise<InstalledBook> => {
     const local = Object.hasOwn(library, book.id) ? library[book.id] : undefined
     if (local && sameEdition(local, book)) return local
-    const source = await githubFile(book.repository, book.ref, book.manifest.deck)
+    const source = await githubFile(book.repository, book.manifest.deck, book.ref)
     parseDeck(source, book.manifest.deck)
     return { ...book, source }
   }))
   const current = loadBookLibrary()
+  for (const book of editions) {
+    const installed = Object.hasOwn(current, book.id) ? current[book.id] : undefined
+    if (installed && !sameRepository(installed, book)) {
+      throw new Error(`Book ID ${book.id} is already installed from ${installed.repository}.`)
+    }
+  }
   const updated = { ...current, ...Object.fromEntries(editions.map((book) => [book.id, book])) }
   // Validate affected compositions before changing the installed library.
   const changed = new Set(editions.filter((book) => !sameEdition(current[book.id], book)).map((book) => book.id))

@@ -679,7 +679,8 @@ function App() {
             tabs={openDocs} showViewer={showProofViewer} />
           {!!notice && <div className="notice" role="alert"><CircleAlert size={16} /><span>{notice}</span><Button className="icon-button" aria-label="Dismiss notification" onClick={() => setNotice("")}><X size={14} /></Button></div>}
           <TabsContent value="marketplace" className="documentation-page">
-            <BookMarketplace library={bookLibrary} onLibraryChange={setBookLibrary} onOpen={openBook} />
+            <BookMarketplace key={settings.marketplaceRepository} repository={settings.marketplaceRepository}
+              library={bookLibrary} onLibraryChange={setBookLibrary} onOpen={openBook} />
           </TabsContent>
           <DocumentationPages tabs={openDocs} activeTab={activeTab} select={select}
             resolveEntry={(doc) => doc.deckKey === deck.key || (doc.deckKey?.startsWith("book:") && Object.hasOwn(deck.book?.books ?? {}, doc.deckKey.slice(5)))
@@ -783,6 +784,7 @@ function App() {
       {palette === "commands" && <CommandGroup heading="Workspace">
         <CommandItem onSelect={() => void openDeck()}><FolderOpen size={16} /> Open a TOML deck <kbd>{mod} O</kbd></CommandItem>
         <CommandItem onSelect={openMarketplace}><Store size={16} /> Browse book marketplace</CommandItem>
+        <CommandItem keywords={["marketplace", "github", "catalog", "repository"]} onSelect={() => openSettings(commandLauncher.current, "marketplace")}><Store size={16} /> Configure marketplace catalog</CommandItem>
         <CommandItem disabled={!canCheck || marketplaceOpen} onSelect={() => { setPalette(null); executeCheck(true) }}><Play size={16} /> Check proof <kbd>{mod} ↵</kbd></CommandItem>
         <CommandItem onSelect={() => setPalette("symbols")}><Search size={16} /> Go to symbol <kbd>{mod} P</kbd></CommandItem>
         <CommandItem onSelect={() => setPalette("themes")}><Moon size={16} /> Change color theme</CommandItem>

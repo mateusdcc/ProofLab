@@ -1,6 +1,7 @@
 import { invoke, isTauri } from "@tauri-apps/api/core"
 import { useEffect, useRef, useState } from "react"
 import { stored } from "./deck"
+import { defaultMarketplaceRepository, githubRepository } from "./bookSource"
 import { readTheme, resolvedLayout, themeNames, type Theme, type ThemeLayout } from "./themes"
 
 export const guideHeightLimits = { min: 120, max: 480, step: 10 }
@@ -14,6 +15,7 @@ export type DisplaySettings = {
   wrapTargets: boolean
   showStepTrace: boolean
   showInlineGoals: boolean
+  marketplaceRepository: string
 }
 
 type SettingsPatch = Partial<DisplaySettings> | ((current: DisplaySettings) => Partial<DisplaySettings>)
@@ -42,6 +44,7 @@ function validate(settings: Partial<DisplaySettings> | null): DisplaySettings {
     wrapTargets: booleanOr(settings?.wrapTargets, true),
     showStepTrace: booleanOr(settings?.showStepTrace, true),
     showInlineGoals: booleanOr(settings?.showInlineGoals, true),
+    marketplaceRepository: githubRepository(settings?.marketplaceRepository) ?? defaultMarketplaceRepository,
   }
 }
 

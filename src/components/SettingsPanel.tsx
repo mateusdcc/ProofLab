@@ -1,5 +1,7 @@
 import * as Dialog from "@radix-ui/react-dialog"
+import { useState } from "react"
 import { X } from "lucide-react"
+import { defaultMarketplaceRepository, parseMarketplaceSource } from "../bookSource"
 import { layoutFields, readTheme, themeNames, type Theme, type ThemeLayout } from "../themes"
 import { guideHeightLimits, type DisplaySettings } from "../settings"
 import { Button, Tabs, TabsContent, TabsList, TabsTrigger } from "./ui/workspace"
@@ -31,11 +33,12 @@ export function SettingsPanel({
           <Dialog.Title>Settings</Dialog.Title>
           <Dialog.Close asChild><Button className="icon-button" aria-label="Close settings"><X size={16} /></Button></Dialog.Close>
         </div>
-        <Dialog.Description className="sr-only">Manage the proof guide, inspector, theme, and layout.</Dialog.Description>
+        <Dialog.Description className="sr-only">Manage the proof workspace, appearance, and marketplace catalog.</Dialog.Description>
         <Tabs value={section} onValueChange={onSectionChange}>
           <TabsList className="proof-tab-list settings-sections" aria-label="Settings sections">
             <TabsTrigger value="workspace">Proof workspace</TabsTrigger>
             <TabsTrigger value="appearance">Appearance</TabsTrigger>
+            <TabsTrigger value="marketplace">Marketplace</TabsTrigger>
           </TabsList>
           <TabsContent value="workspace">
             <div className="appearance-fields">
@@ -81,6 +84,10 @@ export function SettingsPanel({
               </label>)}
             </div>
           </TabsContent>
+          <TabsContent value="marketplace">
+            <MarketplaceSettings key={settings.marketplaceRepository} repository={settings.marketplaceRepository}
+              onChange={(marketplaceRepository) => onDisplayChange({ marketplaceRepository })} />
+          </TabsContent>
         </Tabs>
         {error && <p className="settings-error" role="alert">{error}</p>}
         <div className="appearance-footer">
@@ -90,4 +97,32 @@ export function SettingsPanel({
       </Dialog.Content>
     </Dialog.Portal>
   </Dialog.Root>
+}
+
+function MarketplaceSettings({ repository, onChange }: { repository: string; onChange: (repository: string) => void }) {
+  const [value, setValue] = useState(repository)
+  const [invalid, setInvalid] = useState(false)
+  return <form className="appearance-fields marketplace-settings" onSubmit={(event) => {
+    event.preventDefault()
+    const next = parseMarketplaceSource(value)
+    if (!next) {
+      setInvalid(true)
+      return
+    }
+    setValue(next)
+    onChange(next)
+  }}>
+    <label>Catalog repository <input aria-describedby="marketplace-repository-hint" aria-invalid={invalid} spellCheck={false}
+      maxLength={200} value={value} onChange={(event) => { setValue(event.currentTarget.value); setInvalid(false) }} /></label>
+    <p id="marketplace-repository-hint" className="appearance-description">Enter a public GitHub repository with <code>catalog.json</code> on its default branch.</p>
+    {invalid && <p className="appearance-description catalog-error" role="alert">Enter <code>owner/repo</code> or <code>https://github.com/owner/repo</code>.</p>}
+    <div className="marketplace-settings-actions">
+      <Button variant="default" type="submit">Use catalog</Button>
+      <Button variant="outline" onClick={() => {
+        setValue(defaultMarketplaceRepository)
+        setInvalid(false)
+        onChange(defaultMarketplaceRepository)
+      }}>Reset to default</Button>
+    </div>
+  </form>
 }

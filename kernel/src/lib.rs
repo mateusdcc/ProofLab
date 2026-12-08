@@ -1,3 +1,4 @@
+mod completion;
 mod inline;
 mod language;
 mod lean;
@@ -6,6 +7,7 @@ mod model;
 use serde::{Deserialize, Serialize};
 use std::collections::{HashMap, HashSet};
 
+pub use completion::{ArgumentCompletion, ArgumentRequest, argument_completion};
 pub use inline::{InlineRequest, inline_completion};
 pub use language::lint;
 
@@ -47,7 +49,7 @@ struct Entry {
 }
 
 #[derive(Clone, Debug, Deserialize)]
-struct Binder {
+pub struct Binder {
     id: String,
     #[serde(rename = "type")]
     ty: String,

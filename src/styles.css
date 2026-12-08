@@ -456,3 +456,8 @@ kbd { font-size: 10px; padding: 2px 5px; line-height: 1.15; border: 1px solid va
 .settings-checkbox { display: flex; align-items: center; gap: var(--component-gap); color: var(--soft); }
 .settings-checkbox input { margin: 0; accent-color: var(--accent); }
 .settings-error { color: var(--bad); margin: 0 var(--panel-padding) var(--component-gap); }
+
+.reference-parameters { display: grid; gap: 8px; margin: 0; }
+.reference-parameters small { margin-left: 5px; color: var(--muted); }
+.reference-parameters dd { color: var(--soft); font-size: 12px; margin: 3px 0 0; }
+.math-formula svg [data-prooflab-symbol], .cm-inline-goal svg [data-prooflab-symbol] { cursor: help; }

@@ -1,9 +1,9 @@
 import { useEffect, useRef } from "react"
 
-import { formatLeanMath, type MathNotation } from "../leanNotation"
+import { addMathTitles, explainMath, type MathNotation } from "../leanNotation"
 
-export function MathFormula({ text, latex, notation, display = false, wrap = false }: {
-  text: string; latex?: string; notation?: MathNotation; display?: boolean; wrap?: boolean
+export function MathFormula({ text, latex, notation, leanSource, display = false, wrap = false }: {
+  text: string; latex?: string; notation?: MathNotation; leanSource?: string; display?: boolean; wrap?: boolean
 }) {
   const host = useRef<HTMLSpanElement>(null)
   useEffect(() => {
@@ -11,7 +11,8 @@ export function MathFormula({ text, latex, notation, display = false, wrap = fal
     if (!element || !text) return
     let revision = 0
     let measured = ""
-    const formula = (display ? "\\displaystyle " : "") + (latex ?? formatLeanMath(text, notation))
+    const { tex, labels } = explainMath(text, notation, latex, leanSource)
+    const formula = (display ? "\\displaystyle " : "") + tex
     const render = () => {
       const width = element.clientWidth
       const em = parseFloat(getComputedStyle(element).fontSize)
@@ -25,6 +26,7 @@ export function MathFormula({ text, latex, notation, display = false, wrap = fal
       ).then((node) => {
         if (!node || ticket !== revision || node.querySelector('[data-mml-node="merror"]')) return
         node.setAttribute("aria-hidden", "true")
+        addMathTitles(node, labels)
         element.replaceChildren(node)
         if (wrap && element.scrollWidth > width + 2) element.textContent = text
       }).catch(() => { /* The plain-text expression remains available. */ })
@@ -33,7 +35,7 @@ export function MathFormula({ text, latex, notation, display = false, wrap = fal
     const observer = wrap ? new ResizeObserver(render) : undefined
     observer?.observe(element)
     return () => { revision++; observer?.disconnect() }
-  }, [display, latex, notation, text, wrap])
+  }, [display, latex, notation, leanSource, text, wrap])
 
   return <span className={wrap ? "math-formula math-formula-wrap" : "math-formula"} role="math" aria-label={text}>
     <span key={(wrap ? "wrap:" : "") + (latex ?? text)} ref={host} aria-hidden="true">{text}</span>

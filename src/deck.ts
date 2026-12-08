@@ -17,6 +17,9 @@ export type Entry = {
   signature?: string
   value?: string
   description?: string
+  parameter_docs?: Record<string, string>
+  usage?: string
+  usage_note?: string
   guidance?: string
   variables?: Binder[]
   hypotheses?: Binder[]
@@ -73,6 +76,10 @@ export function parseDeck(source: string, filename: string): Deck {
     }
     if (item.section !== undefined && typeof item.section !== "string"
       || item.description !== undefined && typeof item.description !== "string"
+      || item.usage !== undefined && typeof item.usage !== "string"
+      || item.usage_note !== undefined && typeof item.usage_note !== "string"
+      || item.parameter_docs !== undefined && (!item.parameter_docs || typeof item.parameter_docs !== "object"
+        || Array.isArray(item.parameter_docs) || Object.values(item.parameter_docs).some((note) => typeof note !== "string"))
       || item.guidance !== undefined && typeof item.guidance !== "string"
       || item.proof !== undefined && typeof item.proof !== "string"
       || item.latex !== undefined && typeof item.latex !== "string"
@@ -129,6 +136,14 @@ async function kernelRequest<T>(command: string, route: string, request: object)
 
 export function checkProof(deck: Deck, entry: Entry, proof: string, proofs: Proofs, useModel: boolean) {
   return kernelRequest<CheckResult>("check_proof", "check", { deck: deck.source, active: entry.id, proof, proofs, use_model: useModel })
+}
+
+export type ArgumentSuggestions = { from: number; items: { label: string; insert: string; detail: string }[] }
+
+export function completeArguments(deck: Deck, entry: Entry, before: string, context: Binder[] | undefined, targets: string[]) {
+  return kernelRequest<ArgumentSuggestions | null>("complete_arguments", "arguments", {
+    deck: deck.source, active: entry.id, before, context, targets,
+  })
 }
 
 export function readableMath(term: string) {

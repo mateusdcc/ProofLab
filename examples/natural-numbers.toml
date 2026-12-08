@@ -153,6 +153,10 @@ statement = "a = b"
 goal = "a = b"
 variables = [{ id = "a", type = "Nat" }, { id = "b", type = "Nat" }]
 hypotheses = [{ id = "H1", type = "Nat.succ a = Nat.succ b" }]
+description = "If two natural numbers have equal successors, the original numbers are equal."
+parameter_docs = { a = "The predecessor on the left of the successor equality.", b = "The predecessor on the right of the successor equality.", H1 = "A proof that S(a) = S(b)." }
+usage = "Apply [successor_injective].\nUse [hSucc]."
+usage_note = "When the goal is u = v, Apply infers a = u and b = v and asks you to prove Nat.succ u = Nat.succ v. Here hSucc is a local proof of that equality."
 guidance = '''
 **Read the Lean target.** The inspector may print `Nat.succ a` as `a.succ` or show a successor as `a + 1`. The recurrence for native addition makes `a + 1` definitionally equal to `Nat.succ a`.
 

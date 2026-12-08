@@ -11,6 +11,10 @@ export type ReferenceDoc = {
   entryId?: string
   deckKey?: string
   formula?: { text: string; latex?: string }
+  signature?: string
+  parameters?: readonly { name: string; type: string; role: string; description?: string }[]
+  result?: { label: string; type: string }
+  definition?: string
 }
 
 type TopicGroup = "Steps" | "Clauses" | "Methods" | "Notation" | "Types"
@@ -102,8 +106,8 @@ export const methodOptions = referenceTopics.filter((doc) => doc.group === "Meth
 export const bracketReference = referenceTopics.find((doc) => doc.title === "[reference]")!
 
 const expressionToken = new RegExp(
-  "\\[[A-Za-z][A-Za-z0-9_]*\\]|\\bNat\\.succ\\b|\\b(?:" + names(["Steps", "Clauses", "Methods"]) + ")\\b|"
-  + "[\\p{L}_][\\p{L}\\p{N}_']*|\\d+(?:/\\d+)?|½|"
+  "\\[[A-Za-z][A-Za-z0-9_]*\\]|\\b(?:" + names(["Steps", "Clauses", "Methods"]) + ")\\b|"
+  + "[\\p{L}_][\\p{L}\\p{N}_']*(?:\\.[\\p{L}_][\\p{L}\\p{N}_']*)*|\\d+(?:/\\d+)?|½|"
   + referenceTopics.filter((doc) => doc.group === "Notation").flatMap((doc) => doc.tokens)
       .sort((a, b) => b.length - a.length).map(escapePattern).join("|"),
   "giu",

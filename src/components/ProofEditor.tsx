@@ -6,7 +6,7 @@ import { HighlightStyle, StreamLanguage, indentService, indentUnit, syntaxHighli
 import { autocompletion, type CompletionContext } from "@codemirror/autocomplete"
 import { setDiagnostics } from "@codemirror/lint"
 import { tags } from "@lezer/highlight"
-import type { Diagnostic } from "../deck"
+import type { ArgumentSuggestions, Diagnostic } from "../deck"
 import type { MathNotation } from "../leanNotation"
 import { keywordOptions, keywordPattern, methodOptions, methodPattern, type ReferenceDoc } from "../proofReference"
 import { referenceHover } from "./referenceHover"
@@ -45,6 +45,7 @@ type Props = {
   diagnostics: Diagnostic[]
   inlineGoals?: ReadonlyMap<number, string[]>
   notation: MathNotation
+  completeTerm: (before: string, line: number) => Promise<ArgumentSuggestions | null>
   onEdit: (text: string) => void
   onCursor: (line: number, column: number) => void
   onInspect: (line: number, column: number) => void
@@ -92,7 +93,17 @@ export default function ProofEditor(props: Props) {
     viewRef.current = view
     setInlineGoalAnnotations(view, current.current.inlineGoals, current.current.notation)
 
-    function complete(context: CompletionContext) {
+    async function complete(context: CompletionContext) {
+      const line = context.state.doc.lineAt(context.pos)
+      const text = line.text.slice(0, context.pos - line.from)
+      if (/^\s*(?:rewrite\s+\[\w+\](?:\s+backwards)?\s+with\s+|witness\s+|change goal to\s+|to show \[\w+\]:)/i.test(text)) {
+        const result = await current.current.completeTerm(text, line.number).catch(() => null)
+        if (context.aborted || !result?.items.length) return null
+        return {
+          from: line.from + result.from, filter: false,
+          options: result.items.map((item) => ({ label: item.label, detail: item.detail, apply: item.insert, type: "variable" })),
+        }
+      }
       const reference = context.matchBefore(/\[[A-Za-z0-9_]*$/)
       if (reference) {
         const prefix = context.state.doc.sliceString(0, context.pos)
@@ -100,8 +111,6 @@ export default function ProofEditor(props: Props) {
           .flatMap((match) => match.slice(1).filter(Boolean))
         return { from: reference.from, options: [...new Set([...current.current.references, ...local])].map((name) => ({ label: `[${name}]`, type: "variable" })) }
       }
-      const line = context.state.doc.lineAt(context.pos)
-      const text = line.text.slice(0, context.pos - line.from)
       const method = text.match(/(?:^\s*By\s+|,\s*by\s+|^\s*Therefore,\s*)([A-Za-z ]*)$/i)
       const step = text.match(/^\s*([A-Za-z]+(?: +[A-Za-z]+)*[ ]*)?$/)
       if (!method && !step) return null

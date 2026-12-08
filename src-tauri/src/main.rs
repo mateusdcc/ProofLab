@@ -1,6 +1,6 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
-use prooflab_kernel::{CheckRequest, CheckResult, InlineRequest};
+use prooflab_kernel::{ArgumentCompletion, ArgumentRequest, CheckRequest, CheckResult, InlineRequest};
 mod settings;
 
 #[tauri::command]
@@ -13,6 +13,13 @@ async fn check_proof(request: CheckRequest) -> Result<CheckResult, String> {
 #[tauri::command]
 async fn inline_completion(request: InlineRequest) -> Result<Option<String>, String> {
     tauri::async_runtime::spawn_blocking(move || prooflab_kernel::inline_completion(request))
+        .await
+        .map_err(|error| error.to_string())
+}
+
+#[tauri::command]
+async fn complete_arguments(request: ArgumentRequest) -> Result<Option<ArgumentCompletion>, String> {
+    tauri::async_runtime::spawn_blocking(move || prooflab_kernel::argument_completion(&request))
         .await
         .map_err(|error| error.to_string())
 }
@@ -46,6 +53,7 @@ fn main() {
         .invoke_handler(tauri::generate_handler![
             check_proof,
             inline_completion,
+            complete_arguments,
             read_deck,
             settings::read_display_settings,
             settings::write_display_settings

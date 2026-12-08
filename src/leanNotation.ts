@@ -37,7 +37,8 @@ function instantiate(template: Template, args: string[]) {
   return template.tex.replace(/\$([1-8])\b/g, (_, slot: string) => args[Number(slot) - 1])
 }
 
-export function formatLeanMath(text: string, notation: MathNotation = functions): string {
+export function formatLeanMath(text: string, notation: MathNotation = functions,
+  annotate = (_name: string, tex: string) => tex): string {
   const tokens = text.match(/=>|->|<=|>=|!=|\^\s*\d+|\d+\s*\/\s*\d+|\d+|[\p{L}_][\p{L}\p{N}_']*(?:\.[\p{L}_][\p{L}\p{N}_']*)*|[^\s]/gu) ?? []
   const pairs = new Map<number, number>()
   const stack: number[] = []
@@ -68,7 +69,8 @@ export function formatLeanMath(text: string, notation: MathNotation = functions)
         next = arg.end
       }
       if (args.length === template.arity) {
-        const tex = instantiate(template, args)
+        const name = tokens.slice(start, next).join(" ")
+        const tex = annotate(name, instantiate(template, args))
         return withSuccessors({ tex, end: next, infix: template.infix }, end)
       }
     }
@@ -77,17 +79,19 @@ export function formatLeanMath(text: string, notation: MathNotation = functions)
     if (suffix && suffix[1] !== "Nat") {
       const count = (token.length - suffix[1].length) / ".succ".length
       let tex = renderToken(suffix[1])
-      for (let i = 0; i < count; i++) tex = instantiate(functions["Nat.succ"], [tex])
+      for (let i = 0; i < count; i++) tex = annotate("Nat.succ", instantiate(functions["Nat.succ"], [tex]))
       return withSuccessors({ tex, end: start + 1 }, end)
     }
-    return withSuccessors({ tex: renderToken(token), end: start + 1 }, end)
+    const label = symbolSpelling(token) ?? (token.startsWith("prooflab_") ? token : undefined)
+    const rendered = renderToken(token)
+    return withSuccessors({ tex: label ? annotate(label, rendered) : rendered, end: start + 1 }, end)
   }
 
   function withSuccessors(initial: Atom, end: number): Atom {
     let current = initial
     while (current.end + 1 < end && tokens[current.end] === "." && /^succ(?:\.succ)*$/.test(tokens[current.end + 1])) {
       let tex = current.ungrouped ?? current.tex
-      for (const _ of tokens[current.end + 1].split(".")) tex = instantiate(functions["Nat.succ"], [tex])
+      for (const _ of tokens[current.end + 1].split(".")) tex = annotate("Nat.succ", instantiate(functions["Nat.succ"], [tex]))
       current = { tex, end: current.end + 2 }
     }
     return current
@@ -97,7 +101,9 @@ export function formatLeanMath(text: string, notation: MathNotation = functions)
     const rendered: string[] = []
     for (let i = start; i < end;) {
       const item = atom(i, end, depth)
-      const tex = item?.tex ?? renderToken(tokens[i])
+      const token = tokens[i]
+      const bareName = symbolSpelling(token)
+      const tex = item?.tex ?? (bareName ? annotate(bareName, renderToken(token)) : renderToken(token))
       const needsGrouping = item?.infix && ((i > start && bindingOperator.test(tokens[i - 1]))
         || (item.end < end && bindingOperator.test(tokens[item.end])))
       rendered.push(needsGrouping ? "(" + tex + ")" : tex)
@@ -107,4 +113,55 @@ export function formatLeanMath(text: string, notation: MathNotation = functions)
   }
 
   return span(0, tokens.length, 0)
+}
+
+const leanSpelling: Record<string, string> = {
+  "⊕": "⊕", "⊗": "⊗", "∧": "And (∧)", "∨": "Or (∨)", "¬": "Not (¬)", "↔": "Iff (↔)",
+  "→": "Implication (→)", "⊢": "Turnstile · goal to prove", "∀": "Universal quantifier (∀)", "∃": "Exists (∃)",
+  "+": "Addition (+)", "-": "Subtraction (-)", "*": "Multiplication (*)", "=": "Eq (=)",
+  "×": "Product (×)", "/": "Division (/)", "≠": "Not equal (≠)", "<": "Less than (<)", ">": "Greater than (>)",
+  "≤": "Less than or equal (≤)", "≥": "Greater than or equal (≥)", "∣": "Divisibility (∣)",
+  "∈": "Membership (∈)", "∉": "Non-membership (∉)", "∪": "Union (∪)", "∩": "Intersection (∩)", "∅": "Empty set (∅)",
+  "Nat": "Nat", "ℕ": "Nat", "Int": "Int", "ℤ": "Int", "Rat": "Rat", "ℚ": "Rat",
+  "True": "True", "False": "False",
+}
+
+function symbolSpelling(token: string) {
+  return Object.hasOwn(leanSpelling, token) ? leanSpelling[token] : undefined
+}
+
+export function explainMath(text: string, notation?: MathNotation, latex?: string, leanSource?: string) {
+  const labels: string[] = []
+  function annotate(name: string, tex: string) {
+    if (labels.length >= 10_000) return tex
+    labels.push(name)
+    return "\\prooflabsymbol{" + (labels.length - 1) + "}{" + tex + "}"
+  }
+  const aliases = new Map<string, string>([
+    ["\\land", "And (∧)"], ["\\lor", "Or (∨)"], ["\\neg", "Not (¬)"],
+    ["\\to", "Implication (→)"], ["\\forall", "Universal quantifier (∀)"], ["\\exists", "Exists (∃)"],
+    ["\\le", leanSpelling["≤"]], ["\\ge", leanSpelling["≥"]], ["\\ne", leanSpelling["≠"]],
+    ["\\cdot", leanSpelling["*"]], ["\\times", leanSpelling["×"]], ["\\mid", leanSpelling["∣"]],
+  ])
+  for (const [name, template] of Object.entries(notation ?? {})) {
+    if (!name.startsWith("prooflab_")) continue
+    const operator = /^\$1\s*(\\oplus|\\otimes|\\preceq)\s*\$2$/.exec(template.tex)?.[1]
+    if (operator) aliases.set(operator, name)
+  }
+  const tex = latex === undefined ? formatLeanMath(text, notation, annotate)
+    : latex.replace(/\\(?:[A-Za-z]+|[^A-Za-z])|\bS(?=\s*(?:\\left)?\()|[+=<>≠≤≥]/g, (token) => {
+      const label = token === "S" && leanSource?.includes(".succ") ? "Nat.succ" : aliases.get(token) ?? symbolSpelling(token)
+      return label ? annotate(label, token) : token
+    })
+  return { tex, labels }
+}
+
+export function addMathTitles(node: HTMLElement, labels: readonly string[]) {
+  for (const symbol of node.querySelectorAll<SVGElement>("svg [data-prooflab-symbol]")) {
+    const label = labels[Number(symbol.dataset.prooflabSymbol)]
+    if (!label) continue
+    const title = document.createElementNS("http://www.w3.org/2000/svg", "title")
+    title.textContent = label
+    symbol.prepend(title)
+  }
 }

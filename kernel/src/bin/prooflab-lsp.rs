@@ -1,5 +1,5 @@
 use lsp_server::{Connection, Message, Notification, Response};
-use prooflab_kernel::{CheckRequest, InlineRequest};
+use prooflab_kernel::{ArgumentRequest, CheckRequest, InlineRequest};
 use serde::Deserialize;
 use serde_json::{Value, json};
 use std::{collections::HashMap, sync::Arc};
@@ -8,6 +8,30 @@ use std::{collections::HashMap, sync::Arc};
 struct Workspace {
     deck: String,
     active: String,
+}
+
+fn argument_items(params: &Value, source: &str, workspace: &Workspace) -> Option<Vec<Value>> {
+    let position = &params["position"];
+    let line = position["line"].as_u64()?;
+    let character = position["character"].as_u64()? as usize;
+    let row = source.split('\n').nth(line as usize)?;
+    let before =
+        String::from_utf16(&row.encode_utf16().take(character).collect::<Vec<_>>()).ok()?;
+    let result = serde_json::to_value(prooflab_kernel::argument_completion(&ArgumentRequest {
+        deck: workspace.deck.clone(),
+        active: workspace.active.clone(),
+        before,
+        context: None,
+        targets: Vec::new(),
+    })?)
+    .ok()?;
+    Some(result["items"].as_array()?.iter().map(|item| json!({
+        "label": item["label"], "detail": item["detail"], "kind": 6,
+        "textEdit": {
+            "newText": item["insert"],
+            "range": { "start": { "line": line, "character": result["from"] }, "end": position },
+        }
+    })).collect())
 }
 
 fn next_line(params: &Value, source: &str, workspace: &Workspace) -> Option<Value> {
@@ -47,13 +71,13 @@ fn main() -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
     let (connection, threads) = Connection::stdio();
     let params = connection.initialize(json!({
         "textDocumentSync": 1,
-        "completionProvider": {"triggerCharacters": [" ", "["]},
+        "completionProvider": {"triggerCharacters": [" ", "[", "(", ",", "."]},
         "inlineCompletionProvider": true,
     }))?;
     let workspace = serde_json::from_value::<Workspace>(params["initializationOptions"].clone())
         .ok()
         .map(Arc::new);
-    let mut documents = HashMap::new();
+    let mut documents = HashMap::<String, String>::new();
     for message in &connection.receiver {
         match message {
             Message::Request(request) => {
@@ -61,35 +85,41 @@ fn main() -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
                     break;
                 }
                 let response = if request.method == "textDocument/completion" {
-                    let items: Vec<_> = [
-                        "From",
-                        "To show",
-                        "Therefore",
-                        "By",
-                        "Use",
-                        "Exact",
-                        "Apply",
-                        "Rewrite",
-                        "Chain",
-                        "Change goal to",
-                        "Induct on",
-                        "Case zero:",
-                        "Case successor as",
-                        "Unfold",
-                        "Introduce",
-                        "Witness",
-                        "Split",
-                        "Take",
-                        "Left",
-                        "Right",
-                        "algebraically",
-                        "reflexivity",
-                        "assumption",
-                        "symmetry",
-                    ]
-                    .iter()
-                    .map(|label| json!({"label":label,"kind":14}))
-                    .collect();
+                    let arguments = workspace.as_deref().and_then(|workspace| {
+                        let uri = request.params["textDocument"]["uri"].as_str()?;
+                        argument_items(&request.params, documents.get(uri)?, workspace)
+                    });
+                    let items = arguments.unwrap_or_else(|| {
+                        [
+                            "From",
+                            "To show",
+                            "Therefore",
+                            "By",
+                            "Use",
+                            "Exact",
+                            "Apply",
+                            "Rewrite",
+                            "Chain",
+                            "Change goal to",
+                            "Induct on",
+                            "Case zero:",
+                            "Case successor as",
+                            "Unfold",
+                            "Introduce",
+                            "Witness",
+                            "Split",
+                            "Take",
+                            "Left",
+                            "Right",
+                            "algebraically",
+                            "reflexivity",
+                            "assumption",
+                            "symmetry",
+                        ]
+                        .iter()
+                        .map(|label| json!({"label":label,"kind":14}))
+                        .collect()
+                    });
                     Response::new_ok(request.id, items)
                 } else if request.method == "textDocument/inlineCompletion" {
                     let source: Option<&String> = request.params["textDocument"]["uri"]

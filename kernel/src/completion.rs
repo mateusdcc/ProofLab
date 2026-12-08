@@ -1,0 +1,218 @@
+use crate::{Binder, Deck};
+use regex::Regex;
+use serde::{Deserialize, Serialize};
+use std::{collections::HashMap, sync::LazyLock};
+
+static REWRITE_ARGS: LazyLock<Regex> = LazyLock::new(|| {
+    Regex::new(r"(?i)^\s*rewrite\s+\[([A-Za-z]\w*)\](?:\s+backwards)?\s+with\s+").unwrap()
+});
+static TERM_START: LazyLock<Regex> = LazyLock::new(|| {
+    Regex::new(r"(?i)^\s*(?:witness\s+|change goal to\s+|to show \[[A-Za-z]\w*\]:\s*)").unwrap()
+});
+static BINDER_GROUP: LazyLock<Regex> =
+    LazyLock::new(|| Regex::new(r"\(\s*([A-Za-z_]\w*(?:\s+[A-Za-z_]\w*)*)\s*:").unwrap());
+static ATOM: LazyLock<Regex> = LazyLock::new(|| {
+    Regex::new(r"[\p{L}_][\p{L}\p{N}_'’]*(?:\.[\p{L}_][\p{L}\p{N}_'’]*)*|\d+|[^\s]").unwrap()
+});
+static EDITABLE: LazyLock<Regex> =
+    LazyLock::new(|| Regex::new(r"[\p{L}_][\p{L}\p{N}_'’.]*$").unwrap());
+
+#[derive(Deserialize)]
+pub struct ArgumentRequest {
+    pub deck: String,
+    pub active: String,
+    pub before: String,
+    #[serde(default)]
+    pub context: Option<Vec<Binder>>,
+    #[serde(default)]
+    pub targets: Vec<String>,
+}
+
+#[derive(Serialize)]
+pub struct ArgumentCompletion {
+    pub from: usize,
+    pub items: Vec<ArgumentItem>,
+}
+
+#[derive(Serialize)]
+pub struct ArgumentItem {
+    pub label: String,
+    pub insert: String,
+    pub detail: String,
+}
+
+pub fn argument_completion(request: &ArgumentRequest) -> Option<ArgumentCompletion> {
+    if request.before.len() > 4096 || request.deck.len() > 1_048_576 {
+        return None;
+    }
+
+    let (start, expected_slot) = if let Some(rewrite) = REWRITE_ARGS.captures(&request.before) {
+        let start = rewrite.get(0)?.end();
+        let (index, open) = argument_slot(&request.before[start..])?;
+        (start, Some((rewrite.get(1)?.as_str(), index, open)))
+    } else {
+        (TERM_START.find(&request.before)?.end(), None)
+    };
+    let term = &request.before[start..];
+    let replacement = EDITABLE.find(term);
+    let from = replacement.map_or(request.before.len(), |m| start + m.start());
+    let typed = &request.before[from..];
+    let deck: Deck = toml::from_str(&request.deck).ok()?;
+    let position = deck
+        .entries
+        .iter()
+        .position(|entry| entry.id == request.active)?;
+    let entry = &deck.entries[position];
+    let earlier = &deck.entries[..position];
+    let locals = request.context.clone().unwrap_or_else(|| {
+        entry
+            .variables
+            .iter()
+            .chain(&entry.hypotheses)
+            .cloned()
+            .collect()
+    });
+    let expected = expected_slot.and_then(|(rule, slot, _)| {
+        let lemma = earlier.iter().find(|item| item.id == rule)?;
+        lemma.variables.iter().chain(&lemma.hypotheses).nth(slot)
+    });
+
+    let mut applications = HashMap::new();
+    let mut items = Vec::new();
+    let mut push = |label: &str, detail: &str, contextual: bool| {
+        let normalized = typed.replace("prooflab.", "prooflab_");
+        let matches = label.starts_with(&normalized)
+            || (!typed.is_empty()
+                && label
+                    .strip_prefix("prooflab_")
+                    .is_some_and(|name| name.starts_with(typed)));
+        if matches && !items.iter().any(|item: &ArgumentItem| item.label == label) {
+            let detail = if let Some(parameter) = expected {
+                format!("{} : {} · {detail}", parameter.id, parameter.ty)
+            } else {
+                detail.to_string()
+            };
+            let insert = if expected_slot.is_some_and(|(_, _, open)| !open) && contextual {
+                format!("({label})")
+            } else if expected_slot.is_some_and(|(_, _, open)| !open) {
+                format!("({label} ")
+            } else {
+                label.to_string()
+            };
+            items.push(ArgumentItem {
+                label: label.to_string(),
+                insert,
+                detail,
+            });
+        }
+    };
+
+    for definition in earlier
+        .iter()
+        .filter(|item| item.kind == "definition" && crate::language::identifier(&item.id))
+    {
+        let signature = definition.signature.as_deref().unwrap_or_default();
+        let arity = BINDER_GROUP
+            .captures_iter(signature)
+            .map(|group| group[1].split_whitespace().count())
+            .sum::<usize>();
+        let name = format!("prooflab_{}", definition.id);
+        applications.insert(name, (arity, signature));
+    }
+    let mut targets: Vec<&str> = request.targets.iter().map(String::as_str).collect();
+    if targets.is_empty() {
+        targets.extend(entry.goal.as_deref());
+    }
+    targets.extend(locals.iter().map(|binder| binder.ty.as_str()));
+    for expression in targets {
+        let tokens = ATOM.find_iter(expression).take(512).collect::<Vec<_>>();
+        for (index, token) in tokens.iter().enumerate() {
+            let Some(&(arity, _)) = applications.get(token.as_str()) else {
+                continue;
+            };
+            if arity == 0 || arity > 12 {
+                continue;
+            }
+            if let Some(end) = application_end(&tokens, index + 1, arity) {
+                let label = expression[token.start()..end]
+                    .split_whitespace()
+                    .collect::<Vec<_>>()
+                    .join(" ");
+                if crate::language::term(&label).is_ok() {
+                    push(&label, "In the goal or local context", true);
+                }
+            }
+        }
+    }
+    for local in locals
+        .iter()
+        .filter(|local| expected.is_some_and(|parameter| parameter.ty == local.ty))
+    {
+        push(&local.id, &local.ty, true);
+    }
+    for local in &locals {
+        push(&local.id, &local.ty, true);
+    }
+    let mut definitions: Vec<_> = applications.into_iter().collect();
+    definitions.sort_by(|(a, _), (b, _)| a.cmp(b));
+    for (name, (arity, signature)) in definitions {
+        push(&name, signature, arity == 0);
+    }
+    for (name, signature) in [("Nat.succ", "Nat → Nat"), ("Nat.pred", "Nat → Nat")] {
+        push(name, signature, false);
+    }
+    items.truncate(32);
+    Some(ArgumentCompletion {
+        from: request.before[..from].encode_utf16().count(),
+        items,
+    })
+}
+
+// Explicit rewrite arguments are comma-separated at depth zero.
+fn argument_slot(text: &str) -> Option<(usize, bool)> {
+    let mut depth = 0isize;
+    let mut index = 0;
+    let mut closed = false;
+    for character in text.chars() {
+        match character {
+            '(' | '[' | '{' | '⟨' => depth += 1,
+            ')' | ']' | '}' | '⟩' => {
+                depth -= 1;
+                if depth < 0 {
+                    return None;
+                }
+                closed = depth == 0;
+            }
+            ',' if depth == 0 => {
+                index += 1;
+                closed = false;
+            }
+            _ if closed && !character.is_whitespace() => return None,
+            _ => {}
+        }
+    }
+    (!closed).then_some((index, depth > 0))
+}
+
+fn application_end(tokens: &[regex::Match<'_>], mut next: usize, arity: usize) -> Option<usize> {
+    for _ in 0..arity {
+        let token = tokens.get(next)?.as_str();
+        if token == "(" {
+            let mut depth = 1;
+            next += 1;
+            while depth > 0 {
+                match tokens.get(next)?.as_str() {
+                    "(" => depth += 1,
+                    ")" => depth -= 1,
+                    _ => {}
+                }
+                next += 1;
+            }
+        } else if token.starts_with(|c: char| c.is_alphanumeric() || c == '_') {
+            next += 1;
+        } else {
+            return None;
+        }
+    }
+    Some(tokens.get(next - 1)?.end())
+}

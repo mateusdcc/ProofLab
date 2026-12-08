@@ -31,6 +31,10 @@ The optional `guidance` field displays an exercise's docstring above the editor.
 
 A deck definition can set `notation = '$1 \oplus $2'` to render applications in goals and local hypotheses. The numbered arguments correspond to the definition’s Lean parameters.
 
+Hover rendered notation to see its Lean spelling. When editing a mathematical argument, completion offers names from the deck and terms already present in the checked goal or hypotheses. In `Rewrite [rule] with (…)` it also shows the name and type of the current explicit parameter.
+
+Reference pages display Lean signatures, ordered parameters, and conclusions. A deck author can explain individual parameters with `parameter_docs = { a = "The left operand." }` and supply a ProofScript example with `usage` and `usage_note`.
+
 ```toml
 title = "Equations"
 
@@ -77,4 +81,4 @@ cargo build -p prooflab-kernel
 cargo run -q -p prooflab-kernel --bin prooflab-lsp
 ```
 
-The LSP serves syntax diagnostics, keyword completions, and checked inline suggestions over stdio. Set `initializationOptions.deck` to the deck TOML and `initializationOptions.active` to the theorem ID to supply goal context to a standalone editor. The desktop editor calls the same kernel through Tauri IPC. The current formal syntax targets Lean’s core library. ProofScript’s open-ended justification form is bounded by the supported tactics. Set `PROOFLAB_LEAN` to select a Lean executable explicitly.
+The LSP serves syntax diagnostics, keyword and argument completions, and checked inline suggestions over stdio. Set `initializationOptions.deck` to the deck TOML and `initializationOptions.active` to the theorem ID to supply goal context to a standalone editor. The desktop editor calls the same kernel through Tauri IPC. The current formal syntax targets Lean’s core library. ProofScript’s open-ended justification form is bounded by the supported tactics. Set `PROOFLAB_LEAN` to select a Lean executable explicitly.

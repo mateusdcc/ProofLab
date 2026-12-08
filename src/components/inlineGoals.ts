@@ -1,12 +1,12 @@
 import { StateEffect, StateField } from "@codemirror/state"
 import { Decoration, EditorView, ViewPlugin, WidgetType, type DecorationSet } from "@codemirror/view"
-import { formatLeanMath, type MathNotation } from "../leanNotation"
+import { addMathTitles, explainMath, type MathNotation } from "../leanNotation"
 
 class GoalAnnotation extends WidgetType {
-  constructor(readonly targets: string[], readonly tex?: string) { super() }
+  constructor(readonly targets: string[], readonly math?: ReturnType<typeof explainMath>) { super() }
 
   eq(other: GoalAnnotation) {
-    return this.tex === other.tex && this.targets.length === other.targets.length
+    return this.math?.tex === other.math?.tex && this.targets.length === other.targets.length
       && this.targets.every((target, i) => target === other.targets[i])
   }
 
@@ -33,10 +33,12 @@ class GoalAnnotation extends WidgetType {
     }
     anchor.append(note)
 
-    const { tex } = this
-    if (tex) {
-      void import("../mathjax").then(({ renderMath }) => renderMath(tex)).then((math) => {
-        if (anchor.isConnected && !math.querySelector('[data-mml-node="merror"]')) formula.replaceChildren(math)
+    const { math } = this
+    if (math) {
+      void import("../mathjax").then(({ renderMath }) => renderMath(math.tex)).then((rendered) => {
+        if (!anchor.isConnected || rendered.querySelector('[data-mml-node="merror"]')) return
+        addMathTitles(rendered, math.labels)
+        formula.replaceChildren(rendered)
       }).catch(() => { /* The plain text remains available. */ })
     }
     return anchor
@@ -93,8 +95,8 @@ export const inlineGoalAnnotations = [goals, fitInViewport]
 export function setInlineGoalAnnotations(view: EditorView, targets: ReadonlyMap<number, string[]> | undefined, notation: MathNotation) {
   const annotations = Array.from(targets ?? [], ([line, goal]) => {
     // Keep unusually long goals as text so their previews don’t delay the inspector.
-    const tex = goal[0].length <= 240 ? formatLeanMath("⊢ " + goal[0], notation) : undefined
-    const widget = new GoalAnnotation(goal, tex)
+    const math = goal[0].length <= 240 ? explainMath("⊢ " + goal[0], notation) : undefined
+    const widget = new GoalAnnotation(goal, math)
     return Decoration.widget({ widget, side: 1 }).range(view.state.doc.line(line).to)
   })
   view.dispatch({ effects: replaceGoals.of(Decoration.set(annotations, true)) })

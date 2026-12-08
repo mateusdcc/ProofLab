@@ -9,8 +9,8 @@ function localKernel(): Plugin {
     name: "prooflab-local-kernel",
     configureServer(server) {
       server.middlewares.use("/api", (request, response, next) => {
-        const args = request.url === "/inline" ? ["--inline"] : []
-        if (request.url !== "/check" && request.url !== "/inline") return next()
+        const args = request.url === "/inline" ? ["--inline"] : request.url === "/arguments" ? ["--arguments"] : []
+        if (request.url !== "/check" && request.url !== "/inline" && request.url !== "/arguments") return next()
         const local = /^127\.0\.0\.1:\d+$/.test(request.headers.host ?? "")
         if (!local || request.method !== "POST" || request.headers["content-type"] !== "application/json"
           || request.headers.origin !== `http://${request.headers.host}`) {

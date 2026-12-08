@@ -29,6 +29,11 @@ export function referenceHover(resolve: ResolveReference, open: (doc: ReferenceD
         const summary = document.createElement("p")
         summary.textContent = doc.summary
         dom.append(heading, summary)
+        if (doc.signature) {
+          const signature = document.createElement("pre")
+          signature.textContent = doc.signature
+          dom.append(signature)
+        }
         if (doc.examples[0]) {
           const example = document.createElement("pre")
           example.textContent = doc.examples[0].code

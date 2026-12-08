@@ -18,8 +18,27 @@ export function ReferenceArticle({ doc, preview = false, openEntry }: {
     </header>
     {doc.formula && !preview && <div className="reference-formula"><MathFormula {...doc.formula} /></div>}
     {doc.syntax && <section>
-      <SectionHeading>Syntax</SectionHeading>
+      <SectionHeading>{doc.signature ? "ProofScript reference" : "Syntax"}</SectionHeading>
       <pre><code>{doc.syntax}</code></pre>
+    </section>}
+    {doc.signature && <section>
+      <SectionHeading>Lean signature</SectionHeading>
+      <pre><code>{doc.signature}</code></pre>
+    </section>}
+    {!!doc.parameters?.length && <section>
+      <SectionHeading>Parameters</SectionHeading>
+      <dl className="reference-parameters">{doc.parameters.map((parameter, index) => <div key={index}>
+        <dt><code>{parameter.name} : {parameter.type}</code> <small>{parameter.role}</small></dt>
+        {parameter.description && <dd>{parameter.description}</dd>}
+      </div>)}</dl>
+    </section>}
+    {doc.result?.type && <section>
+      <SectionHeading>{doc.result.label}</SectionHeading>
+      <pre><code>{doc.result.type}</code></pre>
+    </section>}
+    {doc.definition && <section>
+      <SectionHeading>Definition body</SectionHeading>
+      <pre><code>{doc.definition}</code></pre>
     </section>}
     <section>
       <SectionHeading>{doc.examples.length === 1 ? "Example" : "Examples"}</SectionHeading>

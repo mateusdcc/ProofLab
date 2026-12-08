@@ -5,7 +5,7 @@ import {
   ArrowDown, ArrowRight, BookOpen, Braces, Check, CircleCheck, ChevronDown, ChevronRight, CircleAlert, CircleHelp,
   FolderOpen, Layers3, ListTree, Moon, PanelLeft, Play, Search, Settings2, Sparkles, Sun, Target, X,
 } from "lucide-react"
-import { checkProof, naturalNumbersDeck, openDeckSource, previousFoundationsKey, starterDeck, stored, type CheckResult, type Deck, type Entry, type Proofs } from "./deck"
+import { checkProof, completeArguments, naturalNumbersDeck, openDeckSource, previousFoundationsKey, starterDeck, stored, type CheckResult, type Deck, type Entry, type Proofs } from "./deck"
 import { MathFormula } from "./components/MathFormula"
 import ProofEditor, { type EditorApi } from "./components/ProofEditor"
 import { inspectorScrollContainer, Problems, ProofView } from "./components/ProofPanels"
@@ -258,6 +258,14 @@ function App() {
     const declaration = deck.entries.find((item) => item.id === name || "prooflab_" + item.id === name)
     if (declaration) return entryReference(deck, declaration, entry, session.verified)
     return bracketed ? unknownReference(name) : undefined
+  }
+
+  function completeTerm(before: string, line: number) {
+    const prior = proofBeforeLine(source, line)
+    const checked = [goalTrace, scopeTrace].find((trace) => trace && proofBeforeLine(trace.source, line) === prior)
+    const snapshot = inspectProof(entry, source, subgoals, checked?.result ?? result, line)
+    return completeArguments(deck, entry, before, snapshot.goals[0]?.context,
+      snapshot.goals.length ? snapshot.goals.map((goal) => goal.target) : [snapshot.selected?.target || entry.goal || ""])
   }
 
   function executeCheck(useModel: boolean) {
@@ -538,7 +546,8 @@ function App() {
       {navigatorOpen && !palette && !settingsOpen && navigatorPreview && <div id="navigator-preview" role="tooltip" className="navigator-tooltip"
         style={{ top: navigatorPreview.top, left: navigatorPreview.left, maxWidth: window.innerWidth - navigatorPreview.left - 10 }}>
         <code>[{navigatorPreview.item.id}]</code>
-        <MathFormula text={navigatorPreview.item.statement} latex={navigatorPreview.item.latex} notation={notation} wrap />
+        <MathFormula text={navigatorPreview.item.statement} latex={navigatorPreview.item.latex} notation={notation}
+          leanSource={navigatorPreview.item.goal ?? navigatorPreview.item.value} wrap />
       </div>}
 
       <main className="main-pane">
@@ -561,7 +570,8 @@ function App() {
                   </div>
                 </div>
                 <code className="proposition-reference">[{entry.id}]</code>
-                <div className="formal-statement"><MathFormula text={entry.statement} latex={entry.latex} notation={notation} display wrap={wrapTargets} /></div>
+                <div className="formal-statement"><MathFormula text={entry.statement} latex={entry.latex} notation={notation}
+                  leanSource={entry.goal ?? entry.value} display wrap={wrapTargets} /></div>
                 {entry.description && <p>{entry.description}</p>}
               </div>
               {!!activeSubgoals.length && <div className="subgoal-stack">
@@ -582,6 +592,7 @@ function App() {
                 {entry.guidance?.trim() && <ProofGuide key={`guide:${deck.key}:${entry.id}`} text={entry.guidance} expanded={guideExpanded} />}
                 <ProofEditor key={`${deck.key}:${entry.id}`} text={source} references={references} diagnostics={diagnostics}
                   inlineGoals={inlineGoals} notation={notation}
+                  completeTerm={completeTerm}
                   initialCursor={cursor}
                   onEdit={edit} onCursor={(line, column) => setCursor({ line, column })} onInspect={(line, column) => setInspected({ line, column })}
                   resolveReference={resolveReference} openDoc={openDoc} onReady={(api) => { editor.current = api }} />

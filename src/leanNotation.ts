@@ -3,7 +3,11 @@ import type { Deck } from "./deck"
 
 type Template = { arity: number; tex: string; infix?: boolean }
 export type MathNotation = Readonly<Record<string, Template>>
-const symbols: Readonly<Record<string, string>> = builtin.symbols
+const symbols: Readonly<Record<string, string>> = {
+  ...builtin.symbols,
+  "Γ": "\\Gamma", "Π": "\\Pi", "⇒": "\\Longrightarrow", "≡": "\\equiv",
+  "∅": "\\varnothing", "′": "^\\prime", "|": "\\mid",
+}
 const functions: MathNotation = builtin.functions
 
 export function deckNotation(deck: Deck): MathNotation {
@@ -38,7 +42,7 @@ function instantiate(template: Template, args: string[]) {
 }
 
 export function formatLeanMath(text: string, notation: MathNotation = functions,
-  annotate = (_name: string, tex: string) => tex): string {
+  annotate = (_name: string, tex: string) => tex, bindings?: ReadonlySet<string>): string {
   const tokens = text.match(/=>|->|<=|>=|!=|\^\s*\d+|\d+\s*\/\s*\d+|\d+|[\p{L}_][\p{L}\p{N}_']*(?:\.[\p{L}_][\p{L}\p{N}_']*)*|[^\s]/gu) ?? []
   const pairs = new Map<number, number>()
   const stack: number[] = []
@@ -82,7 +86,7 @@ export function formatLeanMath(text: string, notation: MathNotation = functions,
       for (let i = 0; i < count; i++) tex = annotate("Nat.succ", instantiate(functions["Nat.succ"], [tex]))
       return withSuccessors({ tex, end: start + 1 }, end)
     }
-    const label = symbolSpelling(token) ?? (token.startsWith("prooflab_") ? token : undefined)
+    const label = symbolSpelling(token) ?? (token.startsWith("prooflab_") || bindings?.has(token) ? token : undefined)
     const rendered = renderToken(token)
     return withSuccessors({ tex: label ? annotate(label, rendered) : rendered, end: start + 1 }, end)
   }
@@ -131,7 +135,7 @@ function symbolSpelling(token: string) {
   return Object.hasOwn(leanSpelling, token) ? leanSpelling[token] : undefined
 }
 
-export function explainMath(text: string, notation?: MathNotation, latex?: string, leanSource?: string) {
+export function explainMath(text: string, notation?: MathNotation, latex?: string, leanSource?: string, bindings?: ReadonlySet<string>) {
   const labels: string[] = []
   function annotate(name: string, tex: string) {
     if (labels.length >= 10_000) return tex
@@ -150,9 +154,9 @@ export function explainMath(text: string, notation?: MathNotation, latex?: strin
     const operator = /^\$1\s*(\\oplus|\\otimes|\\preceq)\s*\$2$/.exec(template.tex)?.[1]
     if (operator) aliases.set(operator, name)
   }
-  const tex = latex === undefined ? formatLeanMath(text, notation, annotate)
-    : latex.replace(/\\(?:[A-Za-z]+|[^A-Za-z])|\bS(?=\s*(?:\\left)?\()|[+=<>≠≤≥]/g, (token) => {
-      const label = token === "S" && leanSource?.includes(".succ") ? "Nat.succ" : aliases.get(token) ?? symbolSpelling(token)
+  const tex = latex === undefined ? formatLeanMath(text, notation, annotate, bindings)
+    : latex.replace(/\\(?:[A-Za-z]+|[^A-Za-z])|\bS(?=\s*(?:\\left)?\()|[+=<>≠≤≥]|\b[A-Za-z_][A-Za-z0-9_']*\b/g, (token) => {
+      const label = token === "S" && leanSource?.includes(".succ") ? "Nat.succ" : aliases.get(token) ?? symbolSpelling(token) ?? (bindings?.has(token) ? token : undefined)
       return label ? annotate(label, token) : token
     })
   return { tex, labels }
@@ -164,6 +168,7 @@ export function addMathTitles(node: HTMLElement, labels: readonly string[]) {
     if (!label) continue
     const title = document.createElementNS("http://www.w3.org/2000/svg", "title")
     title.textContent = label
+    symbol.dataset.prooflabLabel = label
     symbol.prepend(title)
   }
 }

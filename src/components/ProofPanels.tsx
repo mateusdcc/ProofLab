@@ -1,5 +1,5 @@
-import { AlertCircle, AlertTriangle, Check, ChevronRight, Clipboard, CodeXml, CornerDownRight, GitBranch, Info, PanelRightClose, Terminal, X } from "lucide-react"
-import { useLayoutEffect, useState, type RefObject } from "react"
+import { AlertCircle, AlertTriangle, Check, ChevronRight, Clipboard, CodeXml, CornerDownRight, GitBranch, Info, PanelRightClose, Search, Terminal, X } from "lucide-react"
+import { useLayoutEffect, useMemo, useState, type RefObject } from "react"
 import { MathFormula } from "./MathFormula"
 import { Button, Tabs, TabsContent, TabsList, TabsTrigger } from "./ui/workspace"
 import type { Binder, CheckResult, Deck, Diagnostic, Entry, StepTrace, Subgoal } from "../deck"
@@ -7,6 +7,8 @@ import type { inspectProof, openCases } from "../proofState"
 import { bindingReference } from "../proofSymbols"
 import type { ReferenceDoc } from "../proofReference"
 import { InspectorCatalog } from "./InspectorCatalog"
+import { SemanticSearch } from "./SemanticSearch"
+import { objectName, objectOf, proofObjects, type ObjectName } from "../proofObjects"
 import type { MathNotation } from "../leanNotation"
 
 type ProofViewProps = {
@@ -28,6 +30,12 @@ type ProofViewProps = {
   checking: boolean
   reveal: (line: number) => void
   openDoc: (doc: ReferenceDoc) => void
+  hoverDoc?: ReferenceDoc
+  hoverSymbol?: string
+  searchQuery: string
+  setSearchQuery: (query: string) => void
+  openSearch: (query: string) => void
+  openSearchHelp: () => void
   close: () => void
 }
 
@@ -36,10 +44,13 @@ export function inspectorScrollContainer(pane: HTMLElement | null) {
   return panel?.querySelector<HTMLElement>(".inspector-catalog-list") ?? panel
 }
 
-function ContextList({ context, notation, open }: { context: Binder[]; notation: MathNotation; open: (binder: Binder) => void }) {
+function ContextList({ context, notation, open, inspect }: {
+  context: Binder[]; notation: MathNotation; open: (binder: Binder) => void; inspect: (binder?: Binder) => void
+}) {
   if (!context.length) return <p className="inspector-empty">No local bindings.</p>
   return <div className="inspector-context-list">{context.map((binder) => <button className="inspector-binding" key={binder.id}
-    onClick={() => open(binder)} title={"Open documentation for " + binder.id}>
+    onClick={() => open(binder)} onPointerEnter={() => inspect(binder)} onPointerLeave={() => inspect()}
+    onFocus={() => inspect(binder)} onBlur={() => inspect()} title={"Open documentation for " + binder.id}>
     <code>{binder.id}</code><span>:</span><MathFormula text={binder.type} notation={notation} wrap />
   </button>)}</div>
 }
@@ -65,8 +76,9 @@ function StepTracePanel({ step }: { step: StepTrace }) {
   </details>
 }
 
-export function ProofView({ deck, entry, inspection, result, lean, wrapTargets, notation, step, tab, pane, scrollTop, onTabChange, subgoals, availableCases, verified, checking, reveal, openDoc, close }: ProofViewProps) {
+export function ProofView({ deck, entry, inspection, result, lean, wrapTargets, notation, step, tab, pane, scrollTop, onTabChange, subgoals, availableCases, verified, checking, reveal, openDoc, hoverDoc, hoverSymbol, searchQuery, setSearchQuery, openSearch, openSearchHelp, close }: ProofViewProps) {
   const [copied, setCopied] = useState(false)
+  const [hovered, setHovered] = useState<{ title: string; type: string; object?: ObjectName }>()
   useLayoutEffect(() => {
     const frame = window.requestAnimationFrame(() => {
       const container = inspectorScrollContainer(pane.current)
@@ -81,6 +93,40 @@ export function ProofView({ deck, entry, inspection, result, lean, wrapTargets, 
   const context = closed ? declared : activeGoal?.context ?? declared
   const target = activeGoal?.target ?? selected?.target ?? entry.goal
   const isDefinition = entry.kind === "definition"
+  const goal = isDefinition || closed ? "" : target ?? ""
+  const bindings = useMemo(() => new Set(context.map((binder) => binder.id)), [context])
+  const goalObject = objectOf(goal, inspection.shape)
+  const inspectedDoc = hoverDoc && { title: hoverDoc.title,
+    type: hoverDoc.formula?.text ?? hoverDoc.signature ?? hoverDoc.transitions?.[0] ?? hoverDoc.kind,
+    object: hoverDoc.kind === "Variable" ? undefined : objectOf(hoverDoc.formula?.text ?? "") }
+  const type = hovered ?? inspectedDoc ?? formulaType(hoverSymbol) ?? (goalObject ? { title: proofObjects[goalObject].label, type: "Prop", object: goalObject } : undefined)
+
+  function binderType(binder: Binder) {
+    const isValue = (entry.variables?.some((variable) => variable.id === binder.id)
+      || /^(?:Nat|Int|Rat|Real|ℕ|ℤ|ℚ|ℝ)$/.test(binder.type)
+      || context.some((local) => local.id === binder.type && /^Type/.test(local.type)))
+    const shape = objectOf(binder.type)
+    return { title: binder.id, type: binder.type, object: isValue && shape === "atomized" ? undefined : shape }
+  }
+
+  function inspectBinder(binder?: Binder) {
+    setHovered(binder ? binderType(binder) : undefined)
+  }
+
+  function formulaType(label?: string) {
+    if (!label) return undefined
+    const local = context.find((binder) => binder.id === label) ?? declared.find((binder) => binder.id === label)
+    if (local) return binderType(local)
+    const glyph = label.match(/\(([^()]*)\)$/)?.[1] ?? label
+    const object = objectName(glyph)
+    if (object && object !== "any") return { title: proofObjects[object].label, type: proofObjects[object].lean, object }
+    if (label.startsWith("prooflab_")) {
+      const name = label.split(" ")[0]
+      const declaration = deck.entries.find((candidate) => `prooflab_${candidate.id}` === name)
+      return declaration?.signature ? { title: name, type: declaration.signature, object: undefined } : undefined
+    }
+    return undefined
+  }
   const status = scopeSolved ? (selected?.case ? "Case solved" : "Subgoal solved")
     : checking && !after ? "Checking with Lean"
     : result?.status === "verified" ? "Proof verified"
@@ -107,10 +153,16 @@ export function ProofView({ deck, entry, inspection, result, lean, wrapTargets, 
       <span>Inspector</span>
       <Button className="icon-button" title="Hide inspector" aria-label="Hide proof viewer" onClick={close}><PanelRightClose size={15} /></Button>
     </div>
+    <div className="inspector-type" title={type && `${type.title} : ${type.type}`}>
+      {type && <><span>{type.title}</span><MathFormula text={type.type} notation={notation} />
+        {type.object && <Button className="icon-button" title={`Search ${type.object}`} aria-label={`Search ${type.object}`}
+          onClick={() => openSearch(`${type.object} relates to any`)}><Search size={13} /></Button>}</>}
+    </div>
     <Tabs value={tab} onValueChange={onTabChange} className="proof-tabs">
       <TabsList className="proof-tab-list" aria-label="Inspector views">
         <TabsTrigger value="state">Goals</TabsTrigger>
         <TabsTrigger value="symbols">Symbols</TabsTrigger>
+        <TabsTrigger value="search">Search</TabsTrigger>
         <TabsTrigger value="propositions">Propositions</TabsTrigger>
         <TabsTrigger value="lean" title="Generated Lean" aria-label="Generated Lean">Lean</TabsTrigger>
       </TabsList>
@@ -130,11 +182,11 @@ export function ProofView({ deck, entry, inspection, result, lean, wrapTargets, 
         {!isDefinition && !closed && <>
           <section className="inspector-target">
             <h3>{after ? "After line " + after : result?.status === "verified" && current ? "Before line " + current.line : "Target"}{selected && <code>{selected.label}</code>}</h3>
-            <MathFormula text={"⊢ " + (target ?? "")} notation={notation} wrap={wrapTargets} />
+            <MathFormula text={"⊢ " + (target ?? "")} notation={notation} wrap={wrapTargets} bindings={bindings} onInspect={(label) => setHovered(formulaType(label))} />
           </section>
           <details className="inspector-disclosure" open>
             <summary><ChevronRight size={14} /> Local context <small>{context.length}</small></summary>
-            <ContextList context={context} notation={notation} open={openBinding} />
+            <ContextList context={context} notation={notation} open={openBinding} inspect={inspectBinder} />
           </details>
           {availableCases.some((branch) => !branch.line) && <details className="inspector-disclosure" open>
             <summary><ChevronRight size={14} /> Open cases <small>{availableCases.filter((branch) => !branch.line).length}</small></summary>
@@ -148,7 +200,7 @@ export function ProofView({ deck, entry, inspection, result, lean, wrapTargets, 
             <div className="inspector-other-goals">{goals.slice(1).map((goal, index) => <section key={index}>
               <h3>{goal.name || "Goal " + (index + 2)}</h3>
               <MathFormula text={"⊢ " + goal.target} notation={notation} wrap={wrapTargets} />
-              {(goal.context.length !== context.length || goal.context.some((binding, i) => binding.id !== context[i]?.id || binding.type !== context[i]?.type)) && <ContextList context={goal.context} notation={notation} open={openBinding} />}
+              {(goal.context.length !== context.length || goal.context.some((binding, i) => binding.id !== context[i]?.id || binding.type !== context[i]?.type)) && <ContextList context={goal.context} notation={notation} open={openBinding} inspect={inspectBinder} />}
             </section>)}</div>
           </details>}
         </>}
@@ -163,6 +215,10 @@ export function ProofView({ deck, entry, inspection, result, lean, wrapTargets, 
             </button>)}
           </div>
         </details>}
+      </TabsContent>
+      <TabsContent value="search" className="proof-scroll inspector-index">
+        <SemanticSearch query={searchQuery} updateQuery={setSearchQuery} goal={goal} shape={inspection.shape}
+          {...{ context, deck, entry, verified, notation, openDoc }} openHelp={openSearchHelp} />
       </TabsContent>
       {(["symbols", "propositions"] as const).map((mode) => <TabsContent value={mode} className="proof-scroll inspector-index" key={mode}>
         <InspectorCatalog {...{ mode, deck, active: entry, subgoals, context, verified, openDoc }} />

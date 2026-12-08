@@ -3,7 +3,7 @@ import { referenceTokenAt, type ReferenceDoc } from "../proofReference"
 
 type ResolveReference = (name: string, line: number) => Promise<ReferenceDoc | undefined>
 
-export function referenceHover(resolve: ResolveReference, open: (doc: ReferenceDoc) => void) {
+export function referenceHover(resolve: ResolveReference, open: (doc: ReferenceDoc) => void, inspect: (doc: ReferenceDoc | undefined) => void) {
   const tooltip = hoverTooltip(async (view, position, side) => {
     const line = view.state.doc.lineAt(position)
     const token = referenceTokenAt(line.text, position - line.from, side)
@@ -49,7 +49,8 @@ export function referenceHover(resolve: ResolveReference, open: (doc: ReferenceD
         link.textContent = "Open documentation"
         link.addEventListener("click", () => open(doc))
         dom.append(link)
-        return { dom }
+        inspect(doc)
+        return { dom, destroy: () => inspect(undefined) }
       },
     }
   }, { hoverTime: 290, hideOnChange: "touch" })

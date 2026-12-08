@@ -1,5 +1,5 @@
 import { useEffect, useRef, type ReactNode } from "react"
-import { ArrowLeft, ArrowRight, BookOpen, Check, FileCode2, PanelRight, Store, X } from "lucide-react"
+import { ArrowLeft, ArrowRight, BookOpen, BookText, Check, FileCode2, PanelRight, Store, X } from "lucide-react"
 import type { Entry } from "../deck"
 import type { ReferenceDoc } from "../proofReference"
 import { Button, Tabs, TabsContent, TabsList, TabsTrigger } from "./ui/workspace"
@@ -40,6 +40,7 @@ export function WorkbenchTabs({ entry, complete, previous, next, viewerOpen, sho
         {complete && <Check size={13} className="done-text" />}
       </TabsTrigger>
       <TabsTrigger className="entry-tab marketplace-tab" value="marketplace"><Store size={15} /><span>Marketplace</span></TabsTrigger>
+      <TabsTrigger className="entry-tab" value="documentation"><BookText size={15} /><span>Documentation</span></TabsTrigger>
       {tabs.map((doc) => <div className="documentation-tab" key={doc.id}>
         <TabsTrigger className="entry-tab" value={doc.id} title={doc.title}>
           <BookOpen size={14} /><span>{doc.title}</span>
@@ -49,8 +50,8 @@ export function WorkbenchTabs({ entry, complete, previous, next, viewerOpen, sho
       </div>)}
     </TabsList>
     {activeTab !== "marketplace" && <div className="entry-tools">
-      <Button className="icon-button" title="Previous entry" aria-label="Previous entry" disabled={!previous} onClick={() => previous && select(previous)}><ArrowLeft size={15} /></Button>
-      <Button className="icon-button" title="Next proposition" aria-label="Next proposition" disabled={!next} onClick={() => next && select(next)}><ArrowRight size={15} /></Button>
+      {activeTab !== "documentation" && <><Button className="icon-button" title="Previous entry" aria-label="Previous entry" disabled={!previous} onClick={() => previous && select(previous)}><ArrowLeft size={15} /></Button>
+      <Button className="icon-button" title="Next proposition" aria-label="Next proposition" disabled={!next} onClick={() => next && select(next)}><ArrowRight size={15} /></Button></>}
       {!viewerOpen && <Button className="show-viewer" title="Show inspector" aria-label="Show proof viewer" onClick={showViewer}><PanelRight size={15} /> Inspector</Button>}
     </div>}
   </div>

@@ -52,6 +52,7 @@ type Props = {
   onInspect: (line: number, column: number) => void
   resolveReference: (name: string, line: number) => Promise<ReferenceDoc | undefined>
   openDoc: (doc: ReferenceDoc) => void
+  onHoverType: (doc: ReferenceDoc | undefined) => void
   onReady: (api: EditorApi | null) => void
 }
 
@@ -83,7 +84,7 @@ export default function ProofEditor(props: Props) {
           EditorView.lineWrapping, language, syntaxHighlighting(highlight),
           placeholder("Write a proof step…"),
           autocompletion({ override: [complete], activateOnTyping: true }),
-          referenceHover((name, line) => current.current.resolveReference(name, line), (doc) => current.current.openDoc(doc)),
+          referenceHover((name, line) => current.current.resolveReference(name, line), (doc) => current.current.openDoc(doc), (doc) => current.current.onHoverType(doc)),
           inlineGoalAnnotations,
           EditorView.updateListener.of((update) => {
             if (update.docChanged) current.current.onEdit(update.state.doc.toString())

@@ -1,8 +1,8 @@
-import { Fragment, useEffect, useMemo, useRef, useState, type ChangeEvent } from "react"
+import { Fragment, Suspense, lazy, useEffect, useMemo, useRef, useState, type ChangeEvent } from "react"
 import { isTauri, invoke } from "@tauri-apps/api/core"
 import { open } from "@tauri-apps/plugin-dialog"
 import {
-  ArrowDown, ArrowRight, BookOpen, Braces, Check, CircleCheck, ChevronDown, ChevronRight, CircleAlert, CircleHelp,
+  ArrowDown, ArrowRight, BookOpen, BookText, Braces, Check, CircleCheck, ChevronDown, ChevronRight, CircleAlert, CircleHelp,
   FolderOpen, Layers3, ListTree, Moon, PanelLeft, Play, Search, Settings2, Sparkles, Store, Sun, Target, X,
 } from "lucide-react"
 import { checkProof, completeArguments, naturalNumbersDeck, openDeckSource, previousFoundationsKey, starterDeck, stored, type CheckResult, type Deck, type Entry, type Proofs } from "./deck"
@@ -14,6 +14,8 @@ import { deckNotation } from "./leanNotation"
 import { bindingReference, entryReference, unknownReference } from "./proofSymbols"
 import { leanReference, referenceGroups, referenceTopics, type ReferenceDoc } from "./proofReference"
 import { DocumentationPages, Workbench, WorkbenchTabs } from "./components/DocumentationTabs"
+import { DocsOutline } from "./components/DocsOutline"
+import type { DocHeading } from "./components/DocsWorkspace"
 import { ReferenceArticle } from "./components/ReferenceDoc"
 import { SettingsPanel } from "./components/SettingsPanel"
 import { useDisplaySettings } from "./settings"
@@ -21,6 +23,8 @@ import { layoutFields, resolvedLayout, themeNames, themeLayouts } from "./themes
 import { Button, CommandDialog, CommandGroup, CommandItem, TabsContent } from "./components/ui/workspace"
 import { BookMarketplace, BookSwitcher } from "./components/BookMarketplace"
 import { composeBook, errorMessage, isExercise, loadBookLibrary, readBookSession, saveBookSession, type ReadingDeck } from "./books"
+
+const DocsWorkspace = lazy(() => import("./components/DocsWorkspace"))
 
 type Palette = "commands" | "symbols" | "themes" | "language" | "docs" | null
 type Session = { proofs: Proofs; verified: string[]; active?: string }
@@ -132,6 +136,11 @@ function App() {
   const [palette, setPalette] = useState<Palette>(null)
   const [openDocs, setOpenDocs] = useState<ReferenceDoc[]>([])
   const [activeTab, setActiveTab] = useState("proof")
+  const [docsPage, setDocsPage] = useState("walkthrough")
+  const [docOutline, setDocOutline] = useState<DocHeading[]>([])
+  const [hoverDoc, setHoverDoc] = useState<ReferenceDoc>()
+  const [hoverSymbol, setHoverSymbol] = useState<string>()
+  const [searchQuery, setSearchQuery] = useState("")
   const [navigatorOpen, setNavigatorOpen] = useState(() => window.innerWidth >= 1000)
   const [viewerOpen, setViewerOpen] = useState(() => window.innerWidth >= 1000)
   const [problemsOpen, setProblemsOpen] = useState(true)
@@ -170,6 +179,7 @@ function App() {
   const needsRuntime = native && scopedDeck.book?.runtime === "mathlib"
   const canCheck = !needsRuntime || runtimeStatus === "ready"
   const marketplaceOpen = activeTab === "marketplace"
+  const documentationOpen = activeTab === "documentation"
   const source = proofSource(entry, session)
   const cacheKey = inspectorKey(deck, entry)
   const inspectorTabKey = `${cacheKey}:${inspectorTab}`
@@ -179,6 +189,8 @@ function App() {
   const previous = position > 0 ? deck.entries[position - 1] : undefined
   const diagnostics = result?.diagnostics ?? noDiagnostics
   const notation = useMemo(() => deckNotation(deck), [deck])
+  const headerBindings = useMemo(() => new Set([...entry.variables ?? [], ...entry.hypotheses ?? []]
+    .map((binder) => binder.id)), [entry])
   const inlineGoals = useMemo(() => showInlineGoals ? beforeStepGoals(source, goalTrace, scopeTrace) : undefined,
     [source, goalTrace, scopeTrace, showInlineGoals])
   const subgoals = useMemo(() => checkedSubgoals(source, goalTrace, scopeTrace), [source, goalTrace, scopeTrace])
@@ -334,7 +346,9 @@ function App() {
   async function resolveReference(token: string, line: number) {
     const bracketed = token.startsWith("[") && token.endsWith("]")
     const name = bracketed ? token.slice(1, -1) : token
-    const snapshot = inspectProof(entry, source, subgoals, result, line)
+    const prefix = proofBeforeLine(source, line)
+    const latest = [goalTrace, scopeTrace].find((trace) => trace && proofBeforeLine(trace.source, line) === prefix)
+    const snapshot = inspectProof(entry, source, subgoals, latest?.result ?? result, line)
     const context = snapshot.goals[0]?.context ?? snapshot.declared
     const binding = context.find((binder) => binder.id === name)
     if (binding) return bindingReference(deck.key, entry, binding, subgoals)
@@ -524,6 +538,24 @@ function App() {
     setActiveTab("marketplace")
   }
 
+  function openDocumentation(page?: string) {
+    rememberInspectorScroll()
+    setNavigatorPreview(null)
+    setPalette(null)
+    if (page) setDocsPage(page)
+    showProofViewer()
+    setActiveTab("documentation")
+  }
+
+  function openSemanticSearch(query = "goal relates to any") {
+    rememberInspectorScroll()
+    setPalette(null)
+    setSearchQuery(query)
+    setInspectorTab("search")
+    showProofViewer()
+    setActiveTab("proof")
+  }
+
   function switchBook(value: string) {
     if (value.startsWith("book:")) openBook(value.slice(5))
     else if (value === starterDeck.key) loadBundledDeck(starterDeck)
@@ -617,7 +649,7 @@ function App() {
         if (key === "k") setPalette((current) => current === "commands" ? null : "commands")
         if (key === "p") setPalette((current) => current === "symbols" ? null : "symbols")
         if (key === "o") void openDeck()
-        if (key === "enter" && !palette && !marketplaceOpen) executeCheck(true)
+        if (key === "enter" && !palette && !marketplaceOpen && !documentationOpen) executeCheck(true)
       }
     }
     window.addEventListener("keydown", handle, true)
@@ -645,7 +677,7 @@ function App() {
           onImport={() => void openDeck()} onMarketplace={openMarketplace} />
         <Button className="top-open" aria-label="Open deck" onClick={() => void openDeck()} title={`Open deck (${mod} O)`}><FolderOpen size={16} /><span>Open deck</span></Button>
         <Button variant="default" className="check-button" aria-label={isDefinition ? "Check definition" : "Check proof"}
-          disabled={!canCheck || marketplaceOpen} title={`Check with Lean (${mod} Enter)`} onClick={() => executeCheck(true)}>
+          disabled={!canCheck || marketplaceOpen || documentationOpen} title={`Check with Lean (${mod} Enter)`} onClick={() => executeCheck(true)}>
           {checking ? <span className="check-spinner" /> : <Play size={14} fill="currentColor" />} <span>{isDefinition ? "Check definition" : "Check proof"}</span>
         </Button>
       </div>
@@ -661,6 +693,8 @@ function App() {
         }}><Layers3 size={20} /></Button>
         <Button aria-label="Open marketplace" title="Marketplace" aria-pressed={marketplaceOpen} className={marketplaceOpen ? "active" : ""}
           onClick={openMarketplace}><Store size={20} /></Button>
+        <Button aria-label="Open documentation" title="Documentation" aria-pressed={documentationOpen}
+          className={documentationOpen ? "active" : ""} onClick={() => openDocumentation()}><BookText size={20} /></Button>
         <div className="activity-spacer" />
         <Button aria-label="ProofScript reference" title="ProofScript reference" onClick={() => setPalette("docs")}><CircleHelp size={20} /></Button>
         <Button aria-label="Settings" title="Settings" onClick={(event) => openSettings(event.currentTarget)}><Settings2 size={20} /></Button>
@@ -711,13 +745,22 @@ function App() {
           leanSource={navigatorPreview.item.goal ?? navigatorPreview.item.value} wrap />
       </div>}
 
-      <Workbench activeTab={activeTab} onTabChange={(tab) => tab === "marketplace" ? openMarketplace() : setActiveTab(tab)}>
+      <Workbench activeTab={activeTab} onTabChange={(tab) => {
+        if (tab === "marketplace") openMarketplace()
+        else if (tab === "documentation") openDocumentation()
+        else setActiveTab(tab)
+      }}>
           <WorkbenchTabs {...{ entry, complete, previous, next, viewerOpen, select, activeTab, closeDoc }}
             tabs={openDocs} showViewer={showProofViewer} />
           {!!notice && <div className="notice" role="alert"><CircleAlert size={16} /><span>{notice}</span><Button className="icon-button" aria-label="Dismiss notification" onClick={() => setNotice("")}><X size={14} /></Button></div>}
           <TabsContent value="marketplace" className="documentation-page">
             <BookMarketplace key={settings.marketplaceRepository} repository={settings.marketplaceRepository}
               library={bookLibrary} onLibraryChange={setBookLibrary} onOpen={openBook} />
+          </TabsContent>
+          <TabsContent value="documentation" className="docs-tab">
+            <Suspense fallback={<p className="inspector-empty" role="status">Loading documentation…</p>}>
+              <DocsWorkspace page={docsPage} onPage={setDocsPage} library={bookLibrary} onOutline={setDocOutline} />
+            </Suspense>
           </TabsContent>
           <DocumentationPages tabs={openDocs} activeTab={activeTab} select={select}
             resolveEntry={(doc) => doc.deckKey === deck.key || (doc.deckKey?.startsWith("book:") && Object.hasOwn(deck.book?.books ?? {}, doc.deckKey.slice(5)))
@@ -742,13 +785,13 @@ function App() {
                 </div>
                 <code className="proposition-reference">[{entry.id}]</code>
                 <div className="formal-statement"><MathFormula text={entry.statement} latex={entry.latex} notation={notation}
-                  leanSource={entry.goal ?? entry.value} display wrap={wrapTargets} /></div>
+                  leanSource={entry.goal ?? entry.value} display wrap={wrapTargets} bindings={headerBindings} onInspect={setHoverSymbol} /></div>
                 {entry.description && <p>{entry.description}</p>}
               </div>
               {!!activeSubgoals.length && <div className="subgoal-stack">
                 {activeSubgoals.map((goal) => <button className={`subgoal-row${goal.closed ? " solved" : ""}`} style={{ paddingLeft: 20 + (goal.depth - 1) * 16 }} key={goal.line} onClick={() => reveal(goal.line)}>
                   <span className="subgoal-arrow">↳</span><span className="subgoal-name">{goal.case ? "Case" : "Subgoal"}</span><code>{goal.label}</code>
-                  {goal.target && <strong><MathFormula text={goal.target} notation={notation} wrap={wrapTargets} /></strong>}
+                  {goal.target && <strong><MathFormula text={goal.target} notation={notation} wrap={wrapTargets} bindings={headerBindings} onInspect={setHoverSymbol} /></strong>}
                   {goal.closed != null && <span className="scope-state">{goal.closed ? <><Check size={13} /> Solved</> : "Open"}</span>}
                   <ChevronDown size={13} className="subgoal-chevron" />
                 </button>)}
@@ -766,21 +809,24 @@ function App() {
                   completeTerm={completeTerm}
                   initialCursor={cursor}
                   onEdit={edit} onCursor={(line, column) => setCursor({ line, column })} onInspect={(line, column) => setInspected({ line, column })}
-                  resolveReference={resolveReference} openDoc={openDoc} onReady={(api) => { editor.current = api }} />
+                  resolveReference={resolveReference} openDoc={openDoc} onHoverType={setHoverDoc} onReady={(api) => { editor.current = api }} />
                 {complete && next && <Button className="next-button" variant="outline" onClick={() => select(next)}><Check size={14} /> Next proposition <ArrowRight size={15} /></Button>}
               </section>}
             <Problems diagnostics={diagnostics} checking={checking} open={problemsOpen} onToggle={() => setProblemsOpen(!problemsOpen)} reveal={reveal} />
           </DocumentationPages>
       </Workbench>
 
-      {viewerOpen && <ProofView deck={scopedDeck} verified={session.verified} openDoc={openDoc} entry={scopedEntry}
+      {viewerOpen && (documentationOpen ? <DocsOutline headings={docOutline} close={() => setViewerOpen(false)} />
+        : <ProofView deck={scopedDeck} verified={session.verified} openDoc={openDoc} entry={scopedEntry}
         inspection={inspection} result={result} lean={result?.lean || goalTrace?.result.lean || ""}
         wrapTargets={wrapTargets} notation={notation}
         step={showStepTrace ? goalTrace?.result.steps?.findLast((step) => step.line <= inspectedLine) : undefined}
         tab={inspectorTab} pane={inspectorPane} scrollTop={inspectorScroll.current.get(inspectorTabKey) ?? 0}
         onTabChange={(tab) => { rememberInspectorScroll(); setInspectorTab(tab) }}
         subgoals={subgoals} availableCases={availableCases} checking={checking} reveal={reveal}
-        close={() => { rememberInspectorScroll(); setViewerOpen(false) }} />}
+        hoverDoc={hoverDoc} hoverSymbol={hoverSymbol} searchQuery={searchQuery} setSearchQuery={setSearchQuery}
+        openSearch={openSemanticSearch} openSearchHelp={() => openDocumentation("search")}
+        close={() => { rememberInspectorScroll(); setViewerOpen(false) }} />)}
     </div>
 
     <footer className="statusbar">
@@ -821,8 +867,10 @@ function App() {
         <CommandItem onSelect={() => void openDeck()}><FolderOpen size={16} /> Open a TOML deck <kbd>{mod} O</kbd></CommandItem>
         <CommandItem onSelect={openMarketplace}><Store size={16} /> Browse book marketplace</CommandItem>
         <CommandItem keywords={["marketplace", "github", "catalog", "repository"]} onSelect={() => openSettings(commandLauncher.current, "marketplace")}><Store size={16} /> Configure marketplace catalog</CommandItem>
-        <CommandItem disabled={!canCheck || marketplaceOpen} onSelect={() => { setPalette(null); executeCheck(true) }}><Play size={16} /> Check proof <kbd>{mod} ↵</kbd></CommandItem>
+        <CommandItem disabled={!canCheck || marketplaceOpen || documentationOpen} onSelect={() => { setPalette(null); executeCheck(true) }}><Play size={16} /> Check proof <kbd>{mod} ↵</kbd></CommandItem>
         <CommandItem onSelect={() => setPalette("symbols")}><Search size={16} /> Go to symbol <kbd>{mod} P</kbd></CommandItem>
+        <CommandItem onSelect={() => openSemanticSearch()}><Search size={16} /> Search proof objects</CommandItem>
+        <CommandItem onSelect={() => openDocumentation()}><BookText size={16} /> Open documentation workspace</CommandItem>
         <CommandItem onSelect={() => setPalette("themes")}><Moon size={16} /> Change color theme</CommandItem>
         <CommandItem keywords={["preferences", "proof guide", "wrap", "inspector"]} onSelect={() => openSettings(commandLauncher.current)}><Settings2 size={16} /> Open settings</CommandItem>
         <CommandItem keywords={["spacing", "density", "padding", "corners"]} onSelect={() => openSettings(commandLauncher.current, "appearance")}><Settings2 size={16} /> Customize appearance</CommandItem>

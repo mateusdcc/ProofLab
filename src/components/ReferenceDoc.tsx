@@ -23,7 +23,12 @@ export function ReferenceArticle({ doc, preview = false, openEntry }: {
     </section>}
     {!!doc.transitions?.length && <section>
       <SectionHeading>Goal transformation</SectionHeading>
-      <pre><code>{doc.transitions.join("\n")}</code></pre>
+      <div className="reference-transitions">
+        {doc.transitions.map((transition) => {
+          const [, formula, condition] = transition.match(/^(.+?)\s*\((when .+|we have .+|determined by .+)\)$/) ?? ["", transition, ""]
+          return <div key={transition}><MathFormula text={formula} wrap />{condition && <small>{condition}</small>}</div>
+        })}
+      </div>
       {!preview && <p>Γ is the local context. ⊢ marks the goal. Π is a dependent function type. ⇒ shows the result of the step, | separates goals, ∅ means the goal is closed, and ≡ means Lean can compute both expressions to the same form.</p>}
     </section>}
     {doc.signature && <section>

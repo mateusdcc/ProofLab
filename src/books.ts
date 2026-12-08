@@ -6,6 +6,7 @@ const libraryKey = "prooflab.book-library.v1"
 const progressKey = "prooflab.book-progress.v1"
 const bookId = /^[a-z][a-z0-9-]{0,63}$/
 const pinnedRef = /^[0-9a-f]{40}$/
+const docsPath = /^(?:[A-Za-z0-9_-]+\/)*[A-Za-z0-9_-][A-Za-z0-9_.-]*\.md$/
 const deckPath = /^(?:[A-Za-z0-9_-]+\/)*[A-Za-z0-9_-][A-Za-z0-9_.-]*\.toml$/
 
 export type BookLink = { id: string; repository: string; ref: string }
@@ -15,12 +16,13 @@ export type BookManifest = {
   title: string
   description: string
   deck: string
+  docs?: string
   requires: string[]
   runtime?: "mathlib"
 }
 export type ListedBook = BookLink & { manifest?: BookManifest; error?: string }
 export type AvailableBook = BookLink & { manifest: BookManifest }
-export type InstalledBook = AvailableBook & { source: string }
+export type InstalledBook = AvailableBook & { source: string; documentation?: string }
 export type BookLibrary = Record<string, InstalledBook>
 export type BookSession = { proofs: Proofs; verified: string[]; active?: string }
 type SavedBookSession = BookSession & { revision: string }
@@ -58,16 +60,17 @@ export function parseBookCatalog(value: unknown): BookLink[] {
 }
 
 export function parseBookManifest(value: unknown, expectedId: string): BookManifest {
-  const { schemaVersion, id, title, description, deck, requires, runtime } = object(value)
+  const { schemaVersion, id, title, description, deck, docs, requires, runtime } = object(value)
   if (schemaVersion !== 1 || id !== expectedId || typeof title !== "string" || !title.trim() || title.length > 200
     || typeof description !== "string" || description.length > 10_000
     || typeof deck !== "string" || deck.length > 200 || !deckPath.test(deck)
+    || (docs !== undefined && (typeof docs !== "string" || docs.length > 200 || !docsPath.test(docs)))
     || !Array.isArray(requires) || requires.some((item) => typeof item !== "string" || !bookId.test(item))
     || new Set(requires).size !== requires.length
     || (runtime !== undefined && runtime !== "mathlib")) {
     throw new Error(`The manifest for ${expectedId} is invalid or uses an unsupported book format.`)
   }
-  return { schemaVersion, id, title, description, deck, requires, runtime }
+  return { schemaVersion, id, title, description, deck, docs, requires, runtime }
 }
 
 async function githubFile(repository: string, path: string, ref?: string): Promise<string> {
@@ -228,9 +231,12 @@ export async function installBook(id: string, catalog: ListedBook[]) {
   const editions = await Promise.all(plan.map(async (book): Promise<InstalledBook> => {
     const local = Object.hasOwn(library, book.id) ? library[book.id] : undefined
     if (local && sameEdition(local, book)) return local
-    const source = await githubFile(book.repository, book.manifest.deck, book.ref)
+    const [source, documentation] = await Promise.all([
+      githubFile(book.repository, book.manifest.deck, book.ref),
+      book.manifest.docs ? githubFile(book.repository, book.manifest.docs, book.ref) : undefined,
+    ])
     parseDeck(source, book.manifest.deck)
-    return { ...book, source }
+    return { ...book, source, documentation }
   }))
   const current = loadBookLibrary()
   for (const book of editions) {

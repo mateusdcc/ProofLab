@@ -76,6 +76,27 @@ function parseGoals(trace: string | undefined) {
   })
 }
 
+export function beforeStepGoals(text: string, ...checks: (ScopeCheck | null)[]) {
+  const rows = text.split("\n")
+  const targets = new Map<number, string[]>()
+  for (const check of checks) {
+    if (!check) continue
+    const checkedRows = check.source.split("\n")
+    let matching = 0
+    while (matching < rows.length && rows[matching] === checkedRows[matching]) matching++
+    const lastReliableLine = check.result.diagnostics.reduce(
+      (last, item) => item.severity === "error" ? Math.min(last, item.line) : last, matching)
+    for (const state of check.result.states) {
+      if (state.phase !== "before" || state.line > lastReliableLine || targets.has(state.line)) continue
+      const row = rows[state.line - 1].trimStart()
+      if (!row || row.startsWith("--")) continue
+      const goals = parseGoals(state.text).map((goal) => goal.target)
+      if (goals.length) targets.set(state.line, goals)
+    }
+  }
+  return targets
+}
+
 export function inspectProof(entry: Entry, text: string, subgoals: Subgoal[], result: CheckResult | null, line: number, afterStep = false) {
   const selected = subgoalPath(text, subgoals, line).at(-1)
   const depth = (selected?.depth ?? 0) + 1

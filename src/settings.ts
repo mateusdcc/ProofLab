@@ -13,6 +13,7 @@ export type DisplaySettings = {
   guideHeight: number
   wrapTargets: boolean
   showStepTrace: boolean
+  showInlineGoals: boolean
 }
 
 type SettingsPatch = Partial<DisplaySettings> | ((current: DisplaySettings) => Partial<DisplaySettings>)
@@ -40,6 +41,7 @@ function validate(settings: Partial<DisplaySettings> | null): DisplaySettings {
       ? Math.round(Math.min(guideHeightLimits.max, Math.max(guideHeightLimits.min, height))) : 250,
     wrapTargets: booleanOr(settings?.wrapTargets, true),
     showStepTrace: booleanOr(settings?.showStepTrace, true),
+    showInlineGoals: booleanOr(settings?.showInlineGoals, true),
   }
 }
 

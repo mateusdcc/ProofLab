@@ -1,4 +1,4 @@
-import { useEffect, useRef } from "react"
+import { useEffect, useLayoutEffect, useRef } from "react"
 import { EditorState } from "@codemirror/state"
 import { EditorView, drawSelection, highlightActiveLine, highlightActiveLineGutter, keymap, lineNumbers, placeholder } from "@codemirror/view"
 import { defaultKeymap, history, historyKeymap, indentWithTab } from "@codemirror/commands"
@@ -7,8 +7,10 @@ import { autocompletion, type CompletionContext } from "@codemirror/autocomplete
 import { setDiagnostics } from "@codemirror/lint"
 import { tags } from "@lezer/highlight"
 import type { Diagnostic } from "../deck"
+import type { MathNotation } from "../leanNotation"
 import { keywordOptions, keywordPattern, methodOptions, methodPattern, type ReferenceDoc } from "../proofReference"
 import { referenceHover } from "./referenceHover"
+import { inlineGoalAnnotations, setInlineGoalAnnotations } from "./inlineGoals"
 
 const language = StreamLanguage.define({
   token(stream) {
@@ -41,6 +43,8 @@ type Props = {
   initialCursor: { line: number; column: number }
   references: string[]
   diagnostics: Diagnostic[]
+  inlineGoals?: ReadonlyMap<number, string[]>
+  notation: MathNotation
   onEdit: (text: string) => void
   onCursor: (line: number, column: number) => void
   onInspect: (line: number, column: number) => void
@@ -77,6 +81,7 @@ export default function ProofEditor(props: Props) {
           placeholder("Write a proof step…"),
           autocompletion({ override: [complete], activateOnTyping: true }),
           referenceHover((name, line) => current.current.resolveReference(name, line), (doc) => current.current.openDoc(doc)),
+          inlineGoalAnnotations,
           EditorView.updateListener.of((update) => {
             if (update.docChanged) current.current.onEdit(update.state.doc.toString())
             if (update.selectionSet || update.docChanged) reportCursor(update.view)
@@ -85,6 +90,7 @@ export default function ProofEditor(props: Props) {
       }),
     })
     viewRef.current = view
+    setInlineGoalAnnotations(view, current.current.inlineGoals, current.current.notation)
 
     function complete(context: CompletionContext) {
       const reference = context.matchBefore(/\[[A-Za-z0-9_]*$/)
@@ -180,6 +186,11 @@ export default function ProofEditor(props: Props) {
       view.destroy()
     }
   }, [])
+
+  useLayoutEffect(() => {
+    const view = viewRef.current
+    if (view) setInlineGoalAnnotations(view, props.inlineGoals, props.notation)
+  }, [props.inlineGoals, props.notation])
 
   useEffect(() => {
     const view = viewRef.current

@@ -9,7 +9,7 @@ import { checkProof, naturalNumbersDeck, openDeckSource, previousFoundationsKey,
 import { MathFormula } from "./components/MathFormula"
 import ProofEditor, { type EditorApi } from "./components/ProofEditor"
 import { inspectorScrollContainer, Problems, ProofView } from "./components/ProofPanels"
-import { checkedSubgoals, finishedLine, inspectProof, proofBeforeLine, subgoalPath } from "./proofState"
+import { beforeStepGoals, checkedSubgoals, finishedLine, inspectProof, proofBeforeLine, subgoalPath } from "./proofState"
 import { deckNotation } from "./leanNotation"
 import { bindingReference, entryReference, unknownReference } from "./proofSymbols"
 import { referenceGroups, referenceTopics, type ReferenceDoc } from "./proofReference"
@@ -108,7 +108,7 @@ function App() {
   const [deck, setDeck] = useState(initialDeck)
   const [session, setSession] = useState(() => getSession(deck))
   const { settings, update: updateSettings, error: settingsError } = useDisplaySettings()
-  const { theme, themeLayouts: themeOverrides, guideHeight, guideExpanded, wrapTargets, showStepTrace } = settings
+  const { theme, themeLayouts: themeOverrides, guideHeight, guideExpanded, wrapTargets, showStepTrace, showInlineGoals } = settings
   const [settingsOpen, setSettingsOpen] = useState(false)
   const [settingsSection, setSettingsSection] = useState("workspace")
   const [palette, setPalette] = useState<Palette>(null)
@@ -152,6 +152,8 @@ function App() {
   const previous = position > 0 ? deck.entries[position - 1] : undefined
   const diagnostics = result?.diagnostics ?? noDiagnostics
   const notation = useMemo(() => deckNotation(deck), [deck])
+  const inlineGoals = useMemo(() => showInlineGoals ? beforeStepGoals(source, goalTrace, scopeTrace) : undefined,
+    [source, goalTrace, scopeTrace, showInlineGoals])
   const subgoals = useMemo(() => checkedSubgoals(source, goalTrace, scopeTrace), [source, goalTrace, scopeTrace])
   const inspectedLine = inspected.line
   const activeSubgoals = subgoalPath(source, subgoals, inspectedLine)
@@ -209,7 +211,7 @@ function App() {
   }, [])
 
   useEffect(() => {
-    if (!viewerOpen || isDefinition || checkedPrefix || !prefix.trim()) return
+    if ((!viewerOpen && !showInlineGoals) || isDefinition || checkedPrefix || !prefix.trim()) return
     let canceled = false
     // Include the active step only when the cursor has passed its terminator.
     const timer = window.setTimeout(() => {
@@ -226,7 +228,7 @@ function App() {
       canceled = true
       window.clearTimeout(timer)
     }
-  }, [deck, entry, viewerOpen, isDefinition, prefix, boundary, checkedPrefix])
+  }, [deck, entry, viewerOpen, showInlineGoals, isDefinition, prefix, boundary, checkedPrefix])
 
   function openDoc(doc: ReferenceDoc) {
     setOpenDocs((current) => current.some((item) => item.id === doc.id)
@@ -579,6 +581,7 @@ function App() {
                 <div className="editor-heading"><span><Braces size={14} /> ProofScript</span><Button onClick={() => setPalette("docs")} title="ProofScript documentation" className="reference-launch"><CircleHelp size={13} /><span>Reference</span></Button></div>
                 {entry.guidance?.trim() && <ProofGuide key={`guide:${deck.key}:${entry.id}`} text={entry.guidance} expanded={guideExpanded} />}
                 <ProofEditor key={`${deck.key}:${entry.id}`} text={source} references={references} diagnostics={diagnostics}
+                  inlineGoals={inlineGoals} notation={notation}
                   initialCursor={cursor}
                   onEdit={edit} onCursor={(line, column) => setCursor({ line, column })} onInspect={(line, column) => setInspected({ line, column })}
                   resolveReference={resolveReference} openDoc={openDoc} onReady={(api) => { editor.current = api }} />

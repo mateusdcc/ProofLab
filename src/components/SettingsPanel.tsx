@@ -55,6 +55,11 @@ export function SettingsPanel({
                 Wrap long inspector targets
               </label>
               <label className="settings-checkbox">
+                <input type="checkbox" checked={settings.showInlineGoals}
+                  onChange={(event) => onDisplayChange({ showInlineGoals: event.currentTarget.checked })} />
+                Show goals beside proof steps
+              </label>
+              <label className="settings-checkbox">
                 <input type="checkbox" checked={settings.showStepTrace}
                   onChange={(event) => onDisplayChange({ showStepTrace: event.currentTarget.checked })} />
                 Show Lean step trace

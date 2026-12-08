@@ -240,6 +240,11 @@ kbd { font-size: 10px; padding: 2px 5px; line-height: 1.15; border: 1px solid va
 .cm-editor .cm-tooltip { color: var(--text); border: 1px solid var(--line); background: var(--panel); }
 .cm-editor .cm-tooltip-autocomplete ul li[aria-selected] { background: var(--accent-bg); color: var(--text); }
 .cm-editor .cm-placeholder { color: var(--dim); }
+.cm-goal-anchor { position: relative; display: inline-block; width: 0; height: 0; vertical-align: baseline; }
+.cm-inline-goal { position: absolute; top: -.86em; left: 16px; display: flex; align-items: baseline; gap: 5px; width: max-content; max-width: min(30ch, var(--inline-goal-space)); font-size: .85em; line-height: 1.1; white-space: nowrap; color: var(--muted); opacity: .78; user-select: none; }
+.cm-inline-goal[hidden] { display: none; }
+.cm-inline-goal-formula { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+.cm-inline-goal-formula > mjx-container { display: inline-block; }
 .syntax-comment { color: var(--muted); font-style: italic; }
 .syntax-reference { color: var(--cyan); }
 .syntax-keyword { color: var(--accent-light); font-weight: 560; }

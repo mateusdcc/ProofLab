@@ -143,15 +143,18 @@ fn run(program: Program, result: &mut CheckResult, definition: bool) -> Result<(
         .map_err(|error| {
             format!("Could not start Lean 4. Install it with Elan or set PROOFLAB_LEAN. {error}")
         })?;
+    let timeout_seconds = if program.mathlib { 45 } else { 18 };
     let status = match child
-        .wait_timeout(Duration::from_secs(18))
+        .wait_timeout(Duration::from_secs(timeout_seconds))
         .map_err(io_error)?
     {
         Some(status) => status,
         None => {
             let _ = child.kill();
             let _ = child.wait();
-            return Err("Lean took more than 18 seconds to respond.".into());
+            return Err(format!(
+                "Lean took more than {timeout_seconds} seconds to respond."
+            ));
         }
     };
     output.rewind().map_err(io_error)?;

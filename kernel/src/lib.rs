@@ -4,6 +4,7 @@ mod language;
 mod lean;
 mod model;
 mod runtime;
+mod warm;
 
 use serde::{Deserialize, Serialize};
 use std::collections::{HashMap, HashSet};
@@ -24,6 +25,8 @@ pub struct CheckRequest {
     pub use_model: bool,
     #[serde(default = "default_trace_steps")]
     pub trace_steps: bool,
+    #[serde(default)]
+    pub live_goals: bool,
 }
 
 fn default_trace_steps() -> bool {
@@ -150,15 +153,29 @@ struct StepTrace {
 }
 
 pub fn check(request: &CheckRequest) -> CheckResult {
+    check_with(request, None)
+}
+
+/// Interactive callers reuse a Lean process with incremental command snapshots.
+pub fn check_warm(request: &CheckRequest) -> CheckResult {
+    let lane = if request.live_goals {
+        warm::Lane::Goals
+    } else {
+        warm::Lane::Full
+    };
+    check_with(request, Some(lane))
+}
+
+fn check_with(request: &CheckRequest, lane: Option<warm::Lane>) -> CheckResult {
     let run = || -> Result<CheckResult, String> {
         let mut model = model::Model::new(request.use_model);
-        let result = check_inner(request, &mut model)?;
+        let result = check_inner(request, &mut model, lane)?;
         let repair = model.review(&result);
         if request.use_model
             && let Some(feedback) = repair
         {
             let mut model = model::Model::new(true).with_feedback(Some(feedback));
-            let repaired = check_inner(request, &mut model)?;
+            let repaired = check_inner(request, &mut model, lane)?;
             model.review(&repaired);
             return Ok(repaired);
         }
@@ -175,7 +192,11 @@ pub fn check(request: &CheckRequest) -> CheckResult {
     })
 }
 
-fn check_inner(request: &CheckRequest, model: &mut model::Model) -> Result<CheckResult, String> {
+fn check_inner(
+    request: &CheckRequest,
+    model: &mut model::Model,
+    lane: Option<warm::Lane>,
+) -> Result<CheckResult, String> {
     if request.deck.len() > 1_048_576 || request.proof.len() > 65_536 {
         return Err("The deck or proof exceeds the supported size.".into());
     }
@@ -334,7 +355,7 @@ fn check_inner(request: &CheckRequest, model: &mut model::Model) -> Result<Check
     {
         return Ok(result);
     }
-    lean::verify(program, &mut result, active.kind == "definition");
+    lean::verify(program, &mut result, active.kind == "definition", lane);
     for case in result.subgoals.iter_mut().filter(|goal| goal.case) {
         if let Some(target) = result
             .states

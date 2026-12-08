@@ -136,8 +136,8 @@ async function kernelRequest<T>(command: string, route: string, request: object)
   return await response.json() as T
 }
 
-export function checkProof(deck: Deck, entry: Entry, proof: string, proofs: Proofs, useModel: boolean) {
-  return kernelRequest<CheckResult>("check_proof", "check", { deck: deck.source, active: entry.id, proof, proofs, use_model: useModel })
+export function checkProof(deck: Deck, entry: Entry, proof: string, proofs: Proofs, useModel: boolean, liveGoals = false) {
+  return kernelRequest<CheckResult>("check_proof", "check", { deck: deck.source, active: entry.id, proof, proofs, use_model: useModel, live_goals: liveGoals })
 }
 
 export type ArgumentSuggestions = { from: number; items: { label: string; insert: string; detail: string }[] }

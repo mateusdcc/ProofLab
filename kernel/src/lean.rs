@@ -1,4 +1,6 @@
-use crate::{CheckResult, Diagnostic, ProofState, Reduction, StepTrace, language::Line, runtime};
+use crate::{
+    CheckResult, Diagnostic, ProofState, Reduction, StepTrace, language::Line, runtime, warm,
+};
 use serde::Deserialize;
 use std::{
     collections::HashMap,
@@ -87,7 +89,7 @@ struct Position {
 }
 
 #[derive(Deserialize)]
-struct Message {
+pub(crate) struct Message {
     data: String,
     pos: Option<Position>,
     severity: String,
@@ -102,8 +104,37 @@ struct StepDetails {
     rewrites: Vec<String>,
 }
 
-pub(crate) fn verify(program: Program, result: &mut CheckResult, definition: bool) {
-    if let Err(message) = run(program, result, definition) {
+pub(crate) fn verify(
+    program: Program,
+    result: &mut CheckResult,
+    definition: bool,
+    lane: Option<warm::Lane>,
+) {
+    let timeout = Duration::from_secs(if program.mathlib { 45 } else { 18 });
+    let live = lane.and_then(|lane| {
+        let mut source = program
+            .lines
+            .iter()
+            .map(|line| line.lean.as_str())
+            .collect::<Vec<_>>()
+            .join("\n");
+        source.push('\n');
+        warm::check(lane, program.mathlib, &source, timeout)
+    });
+    let execution = match live {
+        Some(result) => result.map(|messages| {
+            let success = !messages.iter().any(|message| message.severity == "error");
+            Execution {
+                messages,
+                success,
+                stderr: String::new(),
+            }
+        }),
+        None => run(&program, timeout),
+    };
+    if let Err(message) =
+        execution.and_then(|execution| inspect_output(program, result, definition, execution))
+    {
         result.status = "unavailable";
         result
             .diagnostics
@@ -111,7 +142,13 @@ pub(crate) fn verify(program: Program, result: &mut CheckResult, definition: boo
     }
 }
 
-fn run(program: Program, result: &mut CheckResult, definition: bool) -> Result<(), String> {
+struct Execution {
+    messages: Vec<Message>,
+    success: bool,
+    stderr: String,
+}
+
+fn run(program: &Program, timeout: Duration) -> Result<Execution, String> {
     let directory = tempfile::tempdir().map_err(io_error)?;
     let mut source = tempfile::tempfile().map_err(io_error)?;
     let mut output = tempfile::tempfile().map_err(io_error)?;
@@ -143,17 +180,14 @@ fn run(program: Program, result: &mut CheckResult, definition: bool) -> Result<(
         .map_err(|error| {
             format!("Could not start Lean 4. Install it with Elan or set PROOFLAB_LEAN. {error}")
         })?;
-    let timeout_seconds = if program.mathlib { 45 } else { 18 };
-    let status = match child
-        .wait_timeout(Duration::from_secs(timeout_seconds))
-        .map_err(io_error)?
-    {
+    let status = match child.wait_timeout(timeout).map_err(io_error)? {
         Some(status) => status,
         None => {
             let _ = child.kill();
             let _ = child.wait();
             return Err(format!(
-                "Lean took more than {timeout_seconds} seconds to respond."
+                "Lean took more than {} seconds to respond.",
+                timeout.as_secs()
             ));
         }
     };
@@ -169,16 +203,30 @@ fn run(program: Program, result: &mut CheckResult, definition: bool) -> Result<(
         .take(16_384)
         .read_to_string(&mut stderr)
         .map_err(io_error)?;
+    let messages = stdout
+        .lines()
+        .filter_map(|line| serde_json::from_str(line).ok())
+        .collect();
+    Ok(Execution {
+        messages,
+        success: status.success(),
+        stderr,
+    })
+}
+
+fn inspect_output(
+    program: Program,
+    result: &mut CheckResult,
+    definition: bool,
+    execution: Execution,
+) -> Result<(), String> {
     let mut has_error = false;
     let mut open = false;
     let mut trusted = false;
     let mut fallback = None;
     let mut trace = HashMap::<usize, StepDetails>::new();
     let mut scopes = HashMap::new();
-    for raw in stdout.lines() {
-        let Ok(message) = serde_json::from_str::<Message>(raw) else {
-            continue;
-        };
+    for message in execution.messages {
         let origin = message
             .pos
             .and_then(|pos| pos.line.checked_sub(1))
@@ -276,9 +324,9 @@ fn run(program: Program, result: &mut CheckResult, definition: bool) -> Result<(
     {
         result.states.push(state);
     }
-    if !has_error && !open && (!status.success() || !trusted) {
-        if !status.success() && !stderr.trim().is_empty() {
-            return Err(stderr.trim().to_string());
+    if !has_error && !open && (!execution.success || !trusted) {
+        if !execution.success && !execution.stderr.trim().is_empty() {
+            return Err(execution.stderr.trim().to_string());
         }
         has_error = true;
         result.diagnostics.push(Diagnostic::new(

@@ -157,6 +157,7 @@ function App() {
   const scheduledCheck = useRef<number | undefined>(undefined)
   const latestJob = useRef(0)
   const inFlight = useRef<Promise<void> | null>(null)
+  const goalQueue = useRef<{ running: boolean; next?: () => Promise<void> }>({ running: false })
   const inspectorCache = useRef(new Map<string, InspectorSnapshot>())
   const inspectorPane = useRef<HTMLElement>(null)
   const inspectorScroll = useRef(new Map<string, number>())
@@ -186,6 +187,7 @@ function App() {
   const finished = finishedLine(source, inspectedLine, inspected.column)
   const boundary = inspectedLine + (finished ? 1 : 0)
   const prefix = proofBeforeLine(source, boundary)
+  const coversDraft = Boolean(finished) && prefix.trimEnd() === source.trimEnd()
   const checkedPrefix = goalTrace !== null && proofBeforeLine(goalTrace.source, boundary) === prefix
   const inspection = (!checkedPrefix ? goalTrace?.previous : undefined)
     ?? inspectProof(entry, source, subgoals, goalTrace?.result ?? result, inspectedLine, checkedPrefix && finished === "step")
@@ -236,7 +238,7 @@ function App() {
     latestJob.current++
     setResult(null)
     setChecking(true)
-    scheduledCheck.current = window.setTimeout(() => executeCheck(false), 320)
+    scheduledCheck.current = window.setTimeout(() => executeCheck(false, !prefix.trim()), 320)
     return () => {
       window.clearTimeout(scheduledCheck.current)
       latestJob.current++
@@ -275,22 +277,42 @@ function App() {
   useEffect(() => {
     if (!canCheck || (!viewerOpen && !showInlineGoals) || isDefinition || checkedPrefix || !prefix.trim()) return
     let canceled = false
-    // Include the active step only when the cursor has passed its terminator.
-    const timer = window.setTimeout(() => {
-      void checkProof(scopedDeck, entry, prefix, proofInputs, false).then((checked) => {
+    const queuedAt = latestJob.current
+    // Only the latest waiting prefix needs a check. Independent full checks can
+    // continue while the goal lane follows the cursor.
+    const queue = goalQueue.current
+    queue.next = async () => {
+      if (canceled) return
+      if (coversDraft && latestJob.current === queuedAt) {
+        await executeCheck(false, true)
+        return
+      }
+      try {
+        const checked = await checkProof(scopedDeck, entry, prefix, proofInputs, false, true)
         if (!canceled && checked.states.length) {
           const snapshot = { source: prefix, result: checked }
           setGoalTrace((trace) => trace && proofBeforeLine(trace.source, boundary) === prefix
             ? trace : snapshot)
           setScopeTrace((trace) => trace?.source.startsWith(prefix + "\n") ? trace : snapshot)
         }
-      }).catch(() => { /* The full check reports errors and availability. */ })
-    }, 60)
-    return () => {
-      canceled = true
-      window.clearTimeout(timer)
+      } catch { /* The full check reports errors and availability. */ }
     }
-  }, [scopedDeck, entry, viewerOpen, showInlineGoals, isDefinition, prefix, boundary, checkedPrefix, canCheck])
+    if (!queue.running) {
+      queue.running = true
+      void (async () => {
+        try {
+          while (queue.next) {
+            const next = queue.next
+            queue.next = undefined
+            await next()
+          }
+        } finally {
+          queue.running = false
+        }
+      })()
+    }
+    return () => { canceled = true }
+  }, [scopedDeck, entry, viewerOpen, showInlineGoals, isDefinition, prefix, boundary, checkedPrefix, canCheck, coversDraft])
 
   function openDoc(doc: ReferenceDoc) {
     setOpenDocs((current) => current.some((item) => item.id === doc.id)
@@ -330,17 +352,17 @@ function App() {
       snapshot.goals.length ? snapshot.goals.map((goal) => goal.target) : [snapshot.selected?.target || entry.goal || ""])
   }
 
-  function executeCheck(useModel: boolean) {
+  function executeCheck(useModel: boolean, liveGoals = false) {
     if (!canCheck) return
     window.clearTimeout(scheduledCheck.current)
     const job = ++latestJob.current
     setChecking(true)
-    const pending = inFlight.current
+    const pending = liveGoals ? null : inFlight.current
     const request = (async () => {
       await pending
       if (job !== latestJob.current) return
       try {
-        const checked = await checkProof(scopedDeck, entry, source, proofInputs, useModel)
+        const checked = await checkProof(scopedDeck, entry, source, proofInputs, useModel, liveGoals)
         if (job !== latestJob.current) return
         setResult(checked)
         if (checked.states.length) {
@@ -364,7 +386,8 @@ function App() {
         if (job === latestJob.current) setChecking(false)
       }
     })()
-    inFlight.current = request
+    if (!liveGoals) inFlight.current = request
+    return request
   }
 
   function rememberInspectorScroll() {

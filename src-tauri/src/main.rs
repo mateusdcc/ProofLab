@@ -6,7 +6,7 @@ mod settings;
 
 #[tauri::command]
 async fn check_proof(request: CheckRequest) -> Result<CheckResult, String> {
-    tauri::async_runtime::spawn_blocking(move || prooflab_kernel::check(&request))
+    tauri::async_runtime::spawn_blocking(move || prooflab_kernel::check_warm(&request))
         .await
         .map_err(|error| error.to_string())
 }

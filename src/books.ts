@@ -225,6 +225,14 @@ export function sameEdition(a: BookLink | undefined, b: BookLink | undefined) {
   return !!(a && b && sameRepository(a, b) && a.ref === b.ref)
 }
 
+function proofContent(deck: ReadingDeck) {
+  return JSON.stringify({
+    runtime: deck.book?.runtime,
+    owners: deck.book?.owners,
+    entries: deck.entries.map(({ guidance: _guide, ...entry }) => entry),
+  })
+}
+
 export async function installBook(id: string, catalog: ListedBook[]) {
   const library = loadBookLibrary()
   const plan = installPlan(id, catalog, library)
@@ -249,12 +257,39 @@ export async function installBook(id: string, catalog: ListedBook[]) {
   for (const book of editions) updated[book.id] = book
   // Validate affected compositions before changing the installed library.
   const changed = new Set(editions.filter((book) => !sameEdition(current[book.id], book)).map((book) => book.id))
+  const progress = stored<Progress>(progressKey, {})
+  let migrated = false
   for (const installed of Object.keys(updated)) {
-    if (installed === id || installedBooks(updated, installed).some((book) => changed.has(book.id))) {
-      composeBook(updated, installed)
+    if (installed !== id && !installedBooks(updated, installed).some((book) => changed.has(book.id))) continue
+    const next = composeBook(updated, installed)
+    if (!Object.hasOwn(current, installed) || !Object.hasOwn(progress, installed) || !progress[installed]?.revision) continue
+
+    let previous: ReadingDeck
+    try {
+      previous = composeBook(current, installed)
+    } catch {
+      // A new edition can repair an older book with missing prerequisites.
+      continue
+    }
+    const saved = progress[installed]
+    if (saved.revision === previous.book?.revision && next.book?.revision && next.book.revision !== saved.revision
+      && proofContent(previous) === proofContent(next)) {
+      progress[installed] = { ...saved, revision: next.book.revision }
+      migrated = true
     }
   }
+
+  const previousLibrary = localStorage.getItem(libraryKey)
   localStorage.setItem(libraryKey, JSON.stringify({ schemaVersion: 1, books: updated }))
+  if (migrated) {
+    try {
+      localStorage.setItem(progressKey, JSON.stringify(progress))
+    } catch (error) {
+      if (previousLibrary === null) localStorage.removeItem(libraryKey)
+      else localStorage.setItem(libraryKey, previousLibrary)
+      throw error
+    }
+  }
   return updated
 }
 

@@ -3,8 +3,11 @@ use regex::Regex;
 use serde::{Deserialize, Serialize};
 use std::{collections::HashMap, sync::LazyLock};
 
-static REWRITE_ARGS: LazyLock<Regex> = LazyLock::new(|| {
-    Regex::new(r"(?i)^\s*rewrite\s+\[([A-Za-z]\w*)\](?:\s+backwards)?\s+with\s+").unwrap()
+static APPLICATION_ARGS: LazyLock<Regex> = LazyLock::new(|| {
+    Regex::new(
+        r"(?i)^\s*(?:rewrite|apply|use|exact)\s+\[([A-Za-z]\w*)\](?:\s+backwards)?\s+with\s+",
+    )
+    .unwrap()
 });
 static TERM_START: LazyLock<Regex> = LazyLock::new(|| {
     Regex::new(r"(?i)^\s*(?:witness\s+|change goal to\s+|to show \[[A-Za-z]\w*\]:\s*)").unwrap()
@@ -46,7 +49,7 @@ pub fn argument_completion(request: &ArgumentRequest) -> Option<ArgumentCompleti
         return None;
     }
 
-    let (start, expected_slot) = if let Some(rewrite) = REWRITE_ARGS.captures(&request.before) {
+    let (start, expected_slot) = if let Some(rewrite) = APPLICATION_ARGS.captures(&request.before) {
         let start = rewrite.get(0)?.end();
         let (index, open) = argument_slot(&request.before[start..])?;
         (start, Some((rewrite.get(1)?.as_str(), index, open)))

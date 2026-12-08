@@ -26,7 +26,14 @@ static REFERENCE: LazyLock<Regex> =
 static THEREFORE: LazyLock<Regex> =
     LazyLock::new(|| Regex::new(r"(?i)^therefore,\s*([^,]+),\s*(.+)$").unwrap());
 static WITH_REFERENCE: LazyLock<Regex> = LazyLock::new(|| {
-    Regex::new(r"(?i)^(use|exact|apply|unfold) \[([A-Za-z][A-Za-z0-9_]*)\]$").unwrap()
+    Regex::new(r"(?i)^(use|exact|apply|unfold) \[([A-Za-z][A-Za-z0-9_]*)\](?: with (.+))?$")
+        .unwrap()
+});
+static USE_LEAN: LazyLock<Regex> = LazyLock::new(|| {
+    Regex::new(
+        r"(?i)^use lean ([A-Za-z_][A-Za-z0-9_']*(?:\.[A-Za-z_][A-Za-z0-9_']*)*)(?: with (.+))?$",
+    )
+    .unwrap()
 });
 static TAKE_APART: LazyLock<Regex> = LazyLock::new(|| {
     Regex::new(r"(?i)^take \[([A-Za-z][A-Za-z0-9_]*)\] apart as ([A-Za-z][A-Za-z0-9_]*),\s*([A-Za-z][A-Za-z0-9_]*)$").unwrap()
@@ -39,6 +46,12 @@ static INDUCT: LazyLock<Regex> =
     LazyLock::new(|| Regex::new(r"(?i)^induct on ([A-Za-z][A-Za-z0-9_]*)$").unwrap());
 static SUCCESSOR_CASE: LazyLock<Regex> = LazyLock::new(|| {
     Regex::new(r"(?i)^case successor as ([A-Za-z][A-Za-z0-9_]*),\s*\[([A-Za-z][A-Za-z0-9_]*)\]:$")
+        .unwrap()
+});
+static CASES_ON: LazyLock<Regex> =
+    LazyLock::new(|| Regex::new(r"(?i)^cases on \[([A-Za-z][A-Za-z0-9_]*)\]$").unwrap());
+static NAMED_CASE: LazyLock<Regex> = LazyLock::new(|| {
+    Regex::new(r"(?i)^case (left|right|forward|backward)(?: as \[([A-Za-z][A-Za-z0-9_]*)\])?:$")
         .unwrap()
 });
 static REWRITE: LazyLock<Regex> = LazyLock::new(|| {
@@ -84,7 +97,7 @@ pub(crate) fn term(raw: &str) -> Result<String, String> {
                 }
             }
             ch if ch.is_alphanumeric()
-                || " \t_'.:+-*/%^=<>≤≥≠∧∨¬∃∀∈∉∣∅∪∩↔→⇒⟹↦⊆⊂×÷∘|,!?".contains(ch) =>
+                || " \t_'.:+-*/%^=<>≤≥≠∧∨¬∃∀∈∉∣∅∪∩↔→⇒⟹↦⊆⊂×÷∘∑∏‖∖|,!?".contains(ch) =>
                 {}
             _ => {
                 return Err(format!(
@@ -123,6 +136,9 @@ pub(crate) fn uses_reference(source: &str, name: &str) -> bool {
             REFERENCE
                 .captures_iter(line)
                 .any(|capture| &capture[1] == name)
+                || line
+                    .split(|ch: char| !ch.is_alphanumeric() && ch != '_')
+                    .any(|word| word.strip_prefix("prooflab_") == Some(name))
         })
 }
 
@@ -172,12 +188,18 @@ impl Compiled {
     }
 }
 
+enum Branch {
+    Natural(String),
+    Disjunction(String),
+    Constructor,
+}
+
 struct Frame {
     target: String,
     references: HashMap<String, Reference>,
     empty: bool,
     pending: Option<(String, Reference)>,
-    induction: Option<String>,
+    branch: Option<Branch>,
     line: usize,
     subgoal: Option<usize>,
 }
@@ -213,7 +235,7 @@ pub(crate) fn compile(
         references,
         empty: true,
         pending: None,
-        induction: None,
+        branch: None,
         line: 1,
         subgoal: None,
     }];
@@ -243,8 +265,11 @@ pub(crate) fn compile(
         if let Some((label, reference)) = frame.pending.take() {
             frame.references.insert(label, reference);
         }
-        if trimmed.eq_ignore_ascii_case("case zero:") || SUCCESSOR_CASE.is_match(trimmed) {
-            match induction_case(trimmed, frame) {
+        if trimmed.eq_ignore_ascii_case("case zero:")
+            || SUCCESSOR_CASE.is_match(trimmed)
+            || NAMED_CASE.is_match(trimmed)
+        {
+            match proof_case(trimmed, frame) {
                 Ok((label, tactic, references)) => {
                     output.push(level + 1, at, &tactic);
                     output.trace(level + 2, at, "before");
@@ -263,7 +288,7 @@ pub(crate) fn compile(
                         references,
                         empty: true,
                         pending: None,
-                        induction: None,
+                        branch: None,
                         line,
                         subgoal: Some(subgoal),
                     });
@@ -307,7 +332,7 @@ pub(crate) fn compile(
                         references,
                         empty: true,
                         pending: None,
-                        induction: None,
+                        branch: None,
                         line,
                         subgoal: Some(subgoal),
                     });
@@ -370,14 +395,64 @@ pub(crate) fn compile(
     output
 }
 
+fn proof_case(
+    raw: &str,
+    frame: &Frame,
+) -> Result<(String, String, HashMap<String, Reference>), StepIssue> {
+    let Some(captures) = NAMED_CASE.captures(raw) else {
+        return induction_case(raw, frame);
+    };
+    let side = captures[1].to_ascii_lowercase();
+    let mut label = side.clone();
+    label[..1].make_ascii_uppercase();
+    let mut references = frame.references.clone();
+    match (&frame.branch, captures.get(2)) {
+        (Some(Branch::Disjunction(disjunction)), Some(binding))
+            if matches!(side.as_str(), "left" | "right") =>
+        {
+            let binding = binding.as_str();
+            references.remove(disjunction);
+            if !identifier(binding) || references.contains_key(binding) {
+                return Err(syntax("Choose a fresh name for the fact in this case."));
+            }
+            references.insert(
+                binding.into(),
+                Reference {
+                    lean: binding.into(),
+                    ty: String::new(),
+                    kind: "hypothesis",
+                },
+            );
+            let constructor = if side == "left" { "inl" } else { "inr" };
+            Ok((
+                label,
+                format!("case {constructor} {binding} =>"),
+                references,
+            ))
+        }
+        (Some(Branch::Constructor), None) => {
+            let constructor = match side.as_str() {
+                "forward" => "mp",
+                "backward" => "mpr",
+                _ => side.as_str(),
+            };
+            Ok((label, format!("case {constructor} =>"), references))
+        }
+        _ => Err(syntax(
+            "Use Cases on with a named fact in each branch, or Split with unnamed branches.",
+        )),
+    }
+}
+
 fn induction_case(
     raw: &str,
     frame: &Frame,
 ) -> Result<(String, String, HashMap<String, Reference>), StepIssue> {
-    let variable = frame
-        .induction
-        .as_deref()
-        .ok_or_else(|| syntax("Start natural-number induction before opening a case."))?;
+    let Some(Branch::Natural(variable)) = &frame.branch else {
+        return Err(syntax(
+            "Start natural-number induction before opening this case.",
+        ));
+    };
     let mut references = frame.references.clone();
     references.remove(variable);
     let Some(captures) = SUCCESSOR_CASE.captures(raw) else {
@@ -539,15 +614,23 @@ fn statement(
         if !lint_only && !matches!(reference.kind, "variable" | "introduced") {
             return Err(syntax("Induct on a natural-number variable."));
         }
-        frame.induction = Some(variable.into());
+        frame.branch = Some(Branch::Natural(variable.into()));
         return Ok(format!("induction {}", reference.lean));
+    }
+    if let Some(capture) = CASES_ON.captures(text) {
+        let reference = resolve(frame, &capture[1], lint_only)?;
+        if matches!(reference.kind, "definition" | "theorem") {
+            return Err(syntax("Choose a local disjunction for Cases on."));
+        }
+        frame.branch = Some(Branch::Disjunction(capture[1].into()));
+        return Ok(format!("cases {}", reference.lean));
     }
     if let Some(capture) = REWRITE.captures(text) {
         let rule = resolve(frame, &capture[1], lint_only)?;
         let direction = if capture.get(2).is_some() { "← " } else { "" };
         let args = capture
             .get(3)
-            .map(|arguments| rewrite_arguments(arguments.as_str()))
+            .map(|arguments| term_arguments(arguments.as_str()))
             .transpose()?
             .unwrap_or_default();
         let mut tactic = format!("rw [{direction}{}{args}]", rule.lean);
@@ -568,13 +651,38 @@ fn statement(
     if let Some(target) = after(text, "change goal to ") {
         return Ok(format!("change ({})", term(target).map_err(syntax)?));
     }
+    if let Some(capture) = USE_LEAN.captures(text) {
+        let name = &capture[1];
+        if FORBIDDEN_TERM_WORD.is_match(name) {
+            return Err(syntax("Choose a public Lean declaration."));
+        }
+        let args = capture
+            .get(2)
+            .map(|arguments| term_arguments(arguments.as_str()))
+            .transpose()?
+            .unwrap_or_default();
+        return Ok(format!("exact ({name}{args})"));
+    }
     if let Some(capture) = WITH_REFERENCE.captures(text) {
         let reference = resolve(frame, &capture[2], lint_only)?;
-        return Ok(match capture[1].to_ascii_lowercase().as_str() {
-            "apply" => format!("apply {}", reference.lean),
-            "unfold" => format!("unfold {}", reference.lean),
-            _ => format!("exact {}", reference.lean),
-        });
+        let args = capture
+            .get(3)
+            .map(|arguments| term_arguments(arguments.as_str()))
+            .transpose()?
+            .unwrap_or_default();
+        let application = if args.is_empty() {
+            reference.lean.clone()
+        } else {
+            format!("({}{args})", reference.lean)
+        };
+        return match capture[1].to_ascii_lowercase().as_str() {
+            "apply" => Ok(format!("apply {application}")),
+            "unfold" if args.is_empty() => Ok(format!("unfold {}", reference.lean)),
+            "unfold" => Err(syntax(
+                "Unfold takes a definition name without explicit arguments.",
+            )),
+            _ => Ok(format!("exact {application}")),
+        };
     }
     if let Some(capture) = INTRODUCE.captures(text) {
         let label = &capture[1];
@@ -623,17 +731,18 @@ fn statement(
         return Ok(format!("refine ⟨{}, ?_⟩", term(witness).map_err(syntax)?));
     }
     if text.eq_ignore_ascii_case("split") {
+        frame.branch = Some(Branch::Constructor);
         return Ok("constructor".into());
     }
     if let Some(cue) = after(text, "by ") {
         return technique(cue, &[], frame, model, lint_only, line);
     }
     Err(syntax(
-        "Start with From, To show, Therefore, Use, Apply, Rewrite, Unfold, Introduce, Take, Witness, Split, Induct, Case, Change goal to, Chain, Left, Right, or By.",
+        "Start with From, To show, Therefore, Use, Apply, Rewrite, Unfold, Introduce, Take, Witness, Split, Induct, Cases on, Case, Change goal to, Chain, Left, Right, or By.",
     ))
 }
 
-fn rewrite_arguments(source: &str) -> Result<String, StepIssue> {
+fn term_arguments(source: &str) -> Result<String, StepIssue> {
     let mut depth = 0isize;
     let mut start = 0;
     let mut args = String::new();
@@ -647,7 +756,7 @@ fn rewrite_arguments(source: &str) -> Result<String, StepIssue> {
             ',' if depth == 0 => {
                 let arg = source[start..end].trim();
                 if !arg.starts_with('(') || !arg.ends_with(')') {
-                    return Err(syntax("Put each rewrite argument in parentheses."));
+                    return Err(syntax("Put each explicit argument in parentheses."));
                 }
                 args.push(' ');
                 args.push_str(&term(arg).map_err(syntax)?);
@@ -657,9 +766,7 @@ fn rewrite_arguments(source: &str) -> Result<String, StepIssue> {
         }
     }
     if depth != 0 || start != source.len() + 1 {
-        return Err(syntax(
-            "Separate parenthesized rewrite arguments with commas.",
-        ));
+        return Err(syntax("Separate parenthesized arguments with commas."));
     }
     Ok(args)
 }
@@ -715,6 +822,12 @@ fn technique(
     match cue.to_ascii_lowercase().as_str() {
         "algebraically" | "arithmetically" | "arithmetic" | "algebra" => return Ok("grind".into()),
         "integer arithmetic" => return Ok("omega".into()),
+        "linear arithmetic" => return Ok("linarith".into()),
+        "nonlinear arithmetic" => return Ok("nlinarith".into()),
+        "polynomial identity" => return Ok("ring".into()),
+        "numeric normalization" => return Ok("norm_num".into()),
+        "positivity" => return Ok("positivity".into()),
+        "contradiction" => return Ok("contradiction".into()),
         "reflexivity" | "reflexively" => return Ok("rfl".into()),
         "symmetry" => return Ok("symm".into()),
         "square nonnegativity" => return Ok("exact Int.sq_nonneg _".into()),
@@ -740,7 +853,8 @@ fn after<'a>(text: &'a str, prefix: &str) -> Option<&'a str> {
 
 #[cfg(test)]
 mod tests {
-    use super::term;
+    use super::{Model, Reference, compile, term};
+    use std::collections::HashMap;
 
     #[test]
     fn preserves_natural_number_arguments_and_spaced_coefficients() {
@@ -750,5 +864,55 @@ mod tests {
         );
         assert_eq!(term("2 x + 3 = 4").unwrap(), "2 * x + 3 = 4");
         assert_eq!(term("13 % 4 = 1").unwrap(), "13 % 4 = 1");
+    }
+
+    #[test]
+    fn specializes_a_cited_fact_with_parenthesized_terms() {
+        let references = HashMap::from([(
+            "H".into(),
+            Reference {
+                lean: "H".into(),
+                ty: "∀ n : Nat, n = n".into(),
+                kind: "hypothesis",
+            },
+        )]);
+        let mut model = Model::new(false);
+        let output = compile(
+            "Use [H] with (a + (b + c)).",
+            references,
+            "a + (b + c) = a + (b + c)",
+            &mut model,
+            false,
+            false,
+        );
+        assert!(output.diagnostics.is_empty());
+        assert_eq!(output.lines[0].lean.trim(), "exact (H (a + (b + c)))");
+    }
+
+    #[test]
+    fn disjunction_cases_keep_the_assumption_local_to_its_branch() {
+        let references = HashMap::from([(
+            "H".into(),
+            Reference {
+                lean: "H".into(),
+                ty: "P ∨ Q".into(),
+                kind: "hypothesis",
+            },
+        )]);
+        let mut model = Model::new(false);
+        let output = compile(
+            "Cases on [H].\nCase left as [hp]:\n  Use [hp].\nCase right as [hq]:\n  Use [hp].",
+            references,
+            "R",
+            &mut model,
+            false,
+            false,
+        );
+        assert_eq!(output.diagnostics.len(), 1);
+        assert!(
+            output.diagnostics[0]
+                .message
+                .contains("Unknown reference [hp]")
+        );
     }
 }

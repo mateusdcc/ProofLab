@@ -21,6 +21,22 @@ Hover a keyword, mathematical operator, or named reference in the editor to see 
 
 The right inspector keeps the active Lean goal in **Goals**. **Symbols** includes the local context, definitions, and ProofScript reference. **Propositions** lists the deck’s theorems and propositions in order and indicates where they can be cited. **Lean** shows the generated source.
 
+## Books and marketplace
+
+Open **Marketplace** to browse the GitHub catalog, see a book’s prerequisites, and install it with its required books. Use the book switcher to return to any installed book. Drafts and verified exercises belong to the book where they were written, including when that book appears as a prerequisite.
+
+The catalog and initial books are private. Sign in with `gh auth login` and use an account with access. The app downloads manifests and TOML decks from the pinned commits in the catalog. It installs the complete dependency graph in order and checks cited proofs with Lean. [Marketplace repository](https://github.com/mateusdcc/prooflab-marketplace)
+
+For a book that needs real numbers, finite sums and products, or Mathlib tactics, use the **Install Mathlib runtime** button. ProofLab installs a pinned Mathlib 4.36.0 project in `~/.local/share/prooflab/mathlib` or under your `XDG_DATA_HOME`. For a separately prepared project, set `PROOFLAB_MATHLIB_PROJECT` before launching. [Mathlib cache documentation](https://github.com/leanprover-community/mathlib4/tree/v4.36.0#downloading-cached-build-files)
+
+The shared authoring skill and validator document book structure, prerequisites, and how to keep exercise solutions out of a release.
+
+```sh
+npx skills add mateusdcc/prooflab-book-authoring --skill prooflab-book-author
+```
+
+[Book authoring toolkit](https://github.com/mateusdcc/prooflab-book-authoring)
+
 ## Deck format
 
 Open **Natural Numbers** from the command palette for a guided sequence of 48 exercises. Each exercise puts its proof guide above an empty editor. Later exercises can cite the proofs you completed earlier in the deck.
@@ -34,6 +50,8 @@ A deck definition can set `notation = '$1 \oplus $2'` to render applications in 
 Hover rendered notation to see its Lean spelling. When editing a mathematical argument, completion offers names from the deck and terms already present in the checked goal or hypotheses. In `Rewrite [rule] with (…)` it also shows the name and type of the current explicit parameter.
 
 Reference pages display Lean signatures, ordered parameters, and conclusions. A deck author can explain individual parameters with `parameter_docs = { a = "The left operand." }` and supply a ProofScript example with `usage` and `usage_note`.
+
+Set `library = true` on a reusable theorem with a shipped ProofScript proof to distinguish it from an exercise. Later proofs can cite the rule, and Lean rechecks its shipped proof. Use `Use Lean qualifiedName.` to cite an available Lean declaration explicitly, for example when implementing a library rule from Mathlib.
 
 ```toml
 title = "Equations"
@@ -62,6 +80,8 @@ From [S1], therefore, algebraically, x = 1 / 2.
 
 Indent a subgoal body by two spaces. Its identifier becomes a local fact when the body ends. Other forms include `Use [H1].`, `Apply [H1].`, `Rewrite [H1].`, `Unfold [even].`, `Introduce h.`, `Witness 0.`, `Split.`, `By assumption.`, `By reflexivity.`, and `By simplification.`. References can point to eligible locals or earlier deck entries. Use `Take [H1] apart as hLeft, hRight.` to name the parts of a conjunction or an existential hypothesis. `Left.` and `Right.` select a disjunct. `By square nonnegativity.` proves that an integer square is nonnegative. Earlier propositions used as lemmas must verify. A definition named `even` is emitted as `prooflab_even` for use in formal terms.
 
+Use `Cases on [H].` on a disjunction and give each indented branch its own assumption with `Case left as [hLeft]:` and `Case right as [hRight]:`. For a conjunction or equivalence, `Split.` supports named branches. Use `with (argument), …` on `Apply`, `Use`, `Exact`, or `Rewrite` to supply explicit arguments.
+
 ## Local translation
 
 Install and start [Ollama](https://ollama.com/) and download the default model.
@@ -81,4 +101,4 @@ cargo build -p prooflab-kernel
 cargo run -q -p prooflab-kernel --bin prooflab-lsp
 ```
 
-The LSP serves syntax diagnostics, keyword and argument completions, and checked inline suggestions over stdio. Set `initializationOptions.deck` to the deck TOML and `initializationOptions.active` to the theorem ID to supply goal context to a standalone editor. The desktop editor calls the same kernel through Tauri IPC. The current formal syntax targets Lean’s core library. ProofScript’s open-ended justification form is bounded by the supported tactics. Set `PROOFLAB_LEAN` to select a Lean executable explicitly.
+The LSP serves syntax diagnostics, keyword and argument completions, and checked inline suggestions over stdio. Set `initializationOptions.deck` to the deck TOML and `initializationOptions.active` to the theorem ID to supply goal context to a standalone editor. The desktop editor calls the same kernel through Tauri IPC. Lean core is the default runtime. Set `PROOFLAB_LEAN` to select a core Lean executable explicitly.

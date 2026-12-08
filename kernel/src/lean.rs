@@ -1,9 +1,8 @@
-use crate::{CheckResult, Diagnostic, ProofState, Reduction, StepTrace, language::Line};
+use crate::{CheckResult, Diagnostic, ProofState, Reduction, StepTrace, language::Line, runtime};
 use serde::Deserialize;
 use std::{
     collections::HashMap,
     io::{Read, Seek, Write},
-    path::PathBuf,
     process::{Command, Stdio},
     time::Duration,
 };
@@ -11,12 +10,21 @@ use wait_timeout::ChildExt;
 
 pub(crate) struct Program {
     lines: Vec<Line>,
+    mathlib: bool,
 }
 
 impl Program {
-    pub(crate) fn new(explain: bool) -> Self {
-        let mut program = Self { lines: Vec::new() };
+    pub(crate) fn new(explain: bool, mathlib: bool) -> Self {
+        let mut program = Self {
+            lines: Vec::new(),
+            mathlib,
+        };
         program.push("import Init", None);
+        if mathlib {
+            for module in runtime::MATHLIB_MODULES {
+                program.push(&format!("import {module}"), None);
+            }
+        }
         if explain {
             program
                 .lines
@@ -26,6 +34,13 @@ impl Program {
                     phase: None,
                     display: false,
                 }));
+        }
+        if mathlib {
+            program.push(
+                "open scoped BigOperators
+set_option linter.unusedTactic false",
+                None,
+            );
         }
         program.push(
             "\nset_option autoImplicit false\nset_option maxHeartbeats 200000",
@@ -105,9 +120,22 @@ fn run(program: Program, result: &mut CheckResult, definition: bool) -> Result<(
         writeln!(source, "{}", line.lean).map_err(io_error)?;
     }
     source.rewind().map_err(io_error)?;
-    let mut child = Command::new(executable())
+    let mut command = if program.mathlib {
+        if !runtime::mathlib_runtime_ready() {
+            return Err("This book needs the Mathlib runtime. Install it from the book library or configure PROOFLAB_MATHLIB_PROJECT.".into());
+        }
+        let mut command = Command::new(runtime::lean_executable("lake"));
+        command
+            .args(["env", "lean"])
+            .current_dir(runtime::mathlib_project().unwrap());
+        command
+    } else {
+        let mut command = Command::new(runtime::lean_executable("lean"));
+        command.current_dir(directory.path());
+        command
+    };
+    let mut child = command
         .args(["--json", "--stdin", "-j", "1", "-M", "4096"])
-        .current_dir(directory.path())
         .stdin(Stdio::from(source))
         .stdout(Stdio::from(output.try_clone().map_err(io_error)?))
         .stderr(Stdio::from(errors.try_clone().map_err(io_error)?))
@@ -343,28 +371,4 @@ fn approved_axioms(message: &str) -> bool {
 
 fn io_error(error: std::io::Error) -> String {
     error.to_string()
-}
-
-fn executable() -> PathBuf {
-    if let Some(path) = std::env::var_os("PROOFLAB_LEAN") {
-        return path.into();
-    }
-    for home in [
-        std::env::var_os("ELAN_HOME"),
-        std::env::var_os("HOME")
-            .or_else(|| std::env::var_os("USERPROFILE"))
-            .map(|home| PathBuf::from(home).join(".elan").into_os_string()),
-    ]
-    .into_iter()
-    .flatten()
-    {
-        let candidate =
-            PathBuf::from(home)
-                .join("bin")
-                .join(if cfg!(windows) { "lean.exe" } else { "lean" });
-        if candidate.is_file() {
-            return candidate;
-        }
-    }
-    "lean".into()
 }

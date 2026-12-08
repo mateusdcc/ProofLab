@@ -12,12 +12,16 @@ export function finishedLine(text: string, line: number, column: number) {
   return /^\s*to show\s/i.test(row) ? "header" : "step"
 }
 
+export const proofCaseHeader = /^( *)case (zero|successor as [A-Za-z]\w*,\s*\[[A-Za-z]\w*\]|(?:left|right)(?: as \[[A-Za-z]\w*\])?|forward|backward):\s*$/i
+
 export function previewSubgoals(text: string): Subgoal[] {
   return text.split("\n").flatMap((row, index) => {
     const match = /^( *)to show \[([A-Za-z]\w*)\]:\s*(.+?)\.?\s*$/i.exec(row)
-    const branch = /^( *)case (?:(zero)|successor as [A-Za-z]\w*,\s*\[[A-Za-z]\w*\]):\s*$/i.exec(row)
+    const branch = proofCaseHeader.exec(row)
     if (branch && branch[1].length % 2 === 0) {
-      return [{ line: index + 1, depth: branch[1].length / 2 + 1, label: branch[2] ? "Zero" : "Successor", target: "", case: true }]
+      const name = branch[2].split(" ")[0].toLowerCase()
+      const label = name[0].toUpperCase() + name.slice(1)
+      return [{ line: index + 1, depth: branch[1].length / 2 + 1, label, target: "", case: true }]
     }
     if (!match || match[1].length % 2 !== 0) return []
     return [{ line: index + 1, depth: match[1].length / 2 + 1, label: match[2], target: match[3] }]

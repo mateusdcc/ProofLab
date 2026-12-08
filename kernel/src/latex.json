@@ -9,7 +9,7 @@
     "⊕": "\\oplus", "⊗": "\\otimes", "≼": "\\preceq", "½": "\\frac{1}{2}",
     "ℕ": "\\mathbb{N}", "ℤ": "\\mathbb{Z}", "ℚ": "\\mathbb{Q}", "ℝ": "\\mathbb{R}",
     "Nat": "\\mathbb{N}", "Int": "\\mathbb{Z}", "Rat": "\\mathbb{Q}",
-    "True": "\\top", "False": "\\bot"
+    "True": "\\top", "False": "\\bot", "∑": "\\sum", "∏": "\\prod"
   },
   "functions": {
     "Nat.succ": { "arity": 1, "tex": "\\mathrm{S}\\left($1\\right)" },

@@ -122,6 +122,7 @@ const leanSpelling: Record<string, string> = {
   "×": "Product (×)", "/": "Division (/)", "≠": "Not equal (≠)", "<": "Less than (<)", ">": "Greater than (>)",
   "≤": "Less than or equal (≤)", "≥": "Greater than or equal (≥)", "∣": "Divisibility (∣)",
   "∈": "Membership (∈)", "∉": "Non-membership (∉)", "∪": "Union (∪)", "∩": "Intersection (∩)", "∅": "Empty set (∅)",
+  "∑": "Finite sum (Finset.sum)", "∏": "Finite product (Finset.prod)",
   "Nat": "Nat", "ℕ": "Nat", "Int": "Int", "ℤ": "Int", "Rat": "Rat", "ℚ": "Rat",
   "True": "True", "False": "False",
 }
@@ -142,6 +143,7 @@ export function explainMath(text: string, notation?: MathNotation, latex?: strin
     ["\\to", "Implication (→)"], ["\\forall", "Universal quantifier (∀)"], ["\\exists", "Exists (∃)"],
     ["\\le", leanSpelling["≤"]], ["\\ge", leanSpelling["≥"]], ["\\ne", leanSpelling["≠"]],
     ["\\cdot", leanSpelling["*"]], ["\\times", leanSpelling["×"]], ["\\mid", leanSpelling["∣"]],
+    ["\\sum", leanSpelling["∑"]], ["\\prod", leanSpelling["∏"]],
   ])
   for (const [name, template] of Object.entries(notation ?? {})) {
     if (!name.startsWith("prooflab_")) continue

@@ -3,6 +3,7 @@ mod inline;
 mod language;
 mod lean;
 mod model;
+mod runtime;
 
 use serde::{Deserialize, Serialize};
 use std::collections::{HashMap, HashSet};
@@ -10,6 +11,7 @@ use std::collections::{HashMap, HashSet};
 pub use completion::{ArgumentCompletion, ArgumentRequest, argument_completion};
 pub use inline::{InlineRequest, inline_completion};
 pub use language::lint;
+pub use runtime::{install_mathlib_runtime, mathlib_runtime_ready};
 
 #[derive(Clone, Debug, Deserialize)]
 pub struct CheckRequest {
@@ -30,7 +32,17 @@ fn default_trace_steps() -> bool {
 
 #[derive(Clone, Debug, Deserialize)]
 struct Deck {
+    #[serde(default)]
+    runtime: Runtime,
     entries: Vec<Entry>,
+}
+
+#[derive(Clone, Copy, Debug, Default, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "lowercase")]
+enum Runtime {
+    #[default]
+    Core,
+    Mathlib,
 }
 
 #[derive(Clone, Debug, Deserialize)]
@@ -46,6 +58,18 @@ struct Entry {
     hypotheses: Vec<Binder>,
     #[serde(default)]
     proof: String,
+    #[serde(default)]
+    library: bool,
+}
+
+impl Entry {
+    fn proof_for<'a>(&'a self, drafts: &'a HashMap<String, String>) -> &'a str {
+        if self.library {
+            &self.proof
+        } else {
+            drafts.get(&self.id).unwrap_or(&self.proof)
+        }
+    }
 }
 
 #[derive(Clone, Debug, Deserialize)]
@@ -178,7 +202,8 @@ fn check_inner(request: &CheckRequest, model: &mut model::Model) -> Result<Check
         .ok_or_else(|| "The selected entry is missing.".to_string())?;
     let active = &deck.entries[index];
     let explain = request.trace_steps && active.kind != "definition";
-    let mut program = lean::Program::new(explain);
+    let mathlib = deck.runtime == Runtime::Mathlib;
+    let mut program = lean::Program::new(explain, mathlib);
     let mut diagnostics = Vec::new();
     let mut subgoals = Vec::new();
     let mut needed = HashSet::new();
@@ -205,7 +230,11 @@ fn check_inner(request: &CheckRequest, model: &mut model::Model) -> Result<Check
             let signature = language::term(signature)?;
             let value = language::term(value)?;
             let lean_name = format!("prooflab_{}", entry.id);
-            program.push(&format!("def {lean_name} {} := ({value})", signature), None);
+            let declaration = if mathlib { "noncomputable def" } else { "def" };
+            program.push(
+                &format!("{declaration} {lean_name} {signature} := ({value})"),
+                None,
+            );
             available.insert(
                 entry.id.clone(),
                 language::Reference {
@@ -255,7 +284,7 @@ fn check_inner(request: &CheckRequest, model: &mut model::Model) -> Result<Check
         let source = if is_active {
             &request.proof
         } else {
-            request.proofs.get(&entry.id).unwrap_or(&entry.proof)
+            entry.proof_for(&request.proofs)
         };
         model.set_active(is_active);
         let mut output = language::compile(
@@ -346,7 +375,7 @@ fn gather_dependencies(
             && language::uses_reference(source, &entry.id)
             && needed.insert(entry.id.clone())
         {
-            let proof = proofs.get(&entry.id).unwrap_or(&entry.proof);
+            let proof = entry.proof_for(proofs);
             gather_dependencies(proof, &earlier[..i], proofs, needed);
         }
     }

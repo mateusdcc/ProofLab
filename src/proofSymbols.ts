@@ -51,6 +51,7 @@ export function entryReference(deck: Deck, item: Entry, active: Entry, verified:
   const availability = item.id === active.id ? "Current entry"
     : !isEarlier ? "Later in deck"
       : definition ? "In scope"
+        : item.library ? "Earlier · library rule"
         : verified.includes(item.id) ? "Earlier · verified" : item.worked ? "Earlier · worked example" : "Earlier · proof needed"
   const leanName = "prooflab_" + item.id
   const signature = definition ? signatureParts(item.signature ?? "") : undefined

@@ -11,6 +11,7 @@ import type { MathNotation } from "../leanNotation"
 import { keywordOptions, keywordPattern, methodOptions, methodPattern, type ReferenceDoc } from "../proofReference"
 import { referenceHover } from "./referenceHover"
 import { inlineGoalAnnotations, setInlineGoalAnnotations } from "./inlineGoals"
+import { proofCaseHeader } from "../proofState"
 
 const language = StreamLanguage.define({
   token(stream) {
@@ -74,7 +75,8 @@ export default function ProofEditor(props: Props) {
           indentUnit.of("  "),
           indentService.of((context, position) => {
             if (context.lineAt(position).from === context.lineAt(position, -1).from) return null
-            return /^\s*(?:To show \[[A-Za-z]\w*\]:\s*\S|Case (?:zero|successor as [A-Za-z]\w*,\s*\[[A-Za-z]\w*\]):\s*$)/i.test(context.lineAt(position, -1).text)
+            const previous = context.lineAt(position, -1).text
+            return (/^\s*To show \[[A-Za-z]\w*\]:\s*\S/i.test(previous) || proofCaseHeader.test(previous))
               ? context.lineIndent(position, -1) + context.unit : null
           }),
           keymap.of([indentWithTab, ...defaultKeymap, ...historyKeymap]),
@@ -96,7 +98,7 @@ export default function ProofEditor(props: Props) {
     async function complete(context: CompletionContext) {
       const line = context.state.doc.lineAt(context.pos)
       const text = line.text.slice(0, context.pos - line.from)
-      if (/^\s*(?:rewrite\s+\[\w+\](?:\s+backwards)?\s+with\s+|witness\s+|change goal to\s+|to show \[\w+\]:)/i.test(text)) {
+      if (/^\s*(?:(?:rewrite|apply|use|exact)\s+\[\w+\](?:\s+backwards)?\s+with\s+|witness\s+|change goal to\s+|to show \[\w+\]:)/i.test(text)) {
         const result = await current.current.completeTerm(text, line.number).catch(() => null)
         if (context.aborted || !result?.items.length) return null
         return {
@@ -107,7 +109,7 @@ export default function ProofEditor(props: Props) {
       const reference = context.matchBefore(/\[[A-Za-z0-9_]*$/)
       if (reference) {
         const prefix = context.state.doc.sliceString(0, context.pos)
-        const local = [...prefix.matchAll(/To show \[([A-Za-z]\w*)\]:|Introduce ([A-Za-z]\w*)\.|apart as ([A-Za-z]\w*),\s*([A-Za-z]\w*)\.|Case successor as [A-Za-z]\w*,\s*\[([A-Za-z]\w*)\]:/gi)]
+        const local = [...prefix.matchAll(/To show \[([A-Za-z]\w*)\]:|Introduce ([A-Za-z]\w*)\.|apart as ([A-Za-z]\w*),\s*([A-Za-z]\w*)\.|Case successor as [A-Za-z]\w*,\s*\[([A-Za-z]\w*)\]:|Case (?:left|right) as \[([A-Za-z]\w*)\]:/gi)]
           .flatMap((match) => match.slice(1).filter(Boolean))
         return { from: reference.from, options: [...new Set([...current.current.references, ...local])].map((name) => ({ label: `[${name}]`, type: "variable" })) }
       }

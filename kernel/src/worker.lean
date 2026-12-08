@@ -4,7 +4,6 @@ open Lean
 
 unsafe def main : IO Unit := do
   Lean.initSearchPath (← Lean.findSysroot)
-  Lean.enableInitializersExecution
   let input ← IO.getStdin
   let output ← IO.getStdout
   let mut previous : Option Language.Lean.InitialSnapshot := none
@@ -15,6 +14,9 @@ unsafe def main : IO Unit := do
     | .error error => output.putStrLn (Json.mkObj [("failure", toJson error)]).compress
     | .ok code =>
       let context := Parser.mkInputContext code "<stdin>"
+      -- An import clears this flag. Check requests can have different headers,
+      -- for example when switching between a definition and a traced proof.
+      Lean.enableInitializersExecution
       let snapshot ← Language.Lean.process (fun header => pure (.ok {
         imports := header.imports
         isModule := header.isModule

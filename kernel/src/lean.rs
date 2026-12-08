@@ -430,3 +430,41 @@ fn approved_axioms(message: &str) -> bool {
 fn io_error(error: std::io::Error) -> String {
     error.to_string()
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn worker_initializes_each_new_import_header() {
+        let timeout = Duration::from_secs(18);
+        let first = "import Init\n#check Nat\n";
+        let traced = "import Lean.Elab.Tactic.Basic\n#check Nat\n";
+        let Some(messages) = warm::check(warm::Lane::Goals, false, first, timeout) else {
+            return; // Lean is an optional external dependency of the Rust tests.
+        };
+
+        fn assert_nat(messages: Result<Vec<Message>, String>) {
+            let messages = messages.expect("Lean responded");
+            let errors: Vec<_> = messages
+                .iter()
+                .filter(|message| message.severity == "error")
+                .map(|message| &message.data)
+                .collect();
+            assert!(errors.is_empty(), "{errors:?}");
+            assert!(
+                messages
+                    .iter()
+                    .any(|message| message.data.contains("Nat : Type"))
+            );
+        }
+
+        assert_nat(messages);
+        for program in [traced, first, traced] {
+            assert_nat(
+                warm::check(warm::Lane::Goals, false, program, timeout)
+                    .expect("worker stayed available"),
+            );
+        }
+    }
+}

@@ -251,14 +251,13 @@ kbd { font-size: 10px; padding: 2px 5px; line-height: 1.15; border: 1px solid va
 
 .problems { background: var(--bar); border-top: 1px solid var(--line); flex: 0 0 34px; min-height: 0; display: flex; flex-direction: column; }
 .problems.expanded { flex-basis: clamp(96px, 15.5vh, 150px); max-height: 32%; }
-.problems.expanded:has(.no-problems) { flex-basis: 66px; }
 .problems-bar { display: flex; align-items: center; justify-content: space-between; height: 34px; flex: 0 0 34px; border-bottom: 1px solid var(--line); }
 .problems-tab { background: transparent; height: 100%; display: flex; align-items: center; gap: 7px; border: 0; border-bottom: 1px solid var(--accent); color: var(--soft); padding: 0 13px; font-size: 11px; white-space: nowrap; }
 .problems-tab > svg { color: var(--accent); }
 .problems-tab > span { font: 10px/1.4 var(--mono); color: var(--accent); background: var(--accent-bg); border-radius: var(--corner); min-width: 15px; padding: 0 3px; }
 .problems-controls { padding: 0 7px; }
 .rotate-up { transform: rotate(-90deg); }
-.problems-content { overflow: auto; padding: 5px 9px; }
+.problems-content { flex: 1; min-height: 0; overflow: auto; padding: 5px 9px; }
 .diagnostic, .no-problems { display: flex; align-items: flex-start; width: 100%; min-width: 0; text-align: left; gap: 8px; padding: 6px 5px; color: var(--muted); background: transparent; border: 0; border-radius: var(--corner); font-size: 11px; line-height: 1.55; }
 .diagnostic span { flex: 1; white-space: pre-wrap; overflow-wrap: anywhere; }
 .diagnostic svg, .no-problems svg { margin-top: 1px; color: var(--cyan); }

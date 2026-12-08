@@ -1,0 +1,41 @@
+{
+  "symbols": {
+    "∣": "\\mid", "∤": "\\nmid", "∃": "\\exists", "∀": "\\forall", "∧": "\\land",
+    "∨": "\\lor", "¬": "\\neg", "↔": "\\leftrightarrow", "→": "\\to", "->": "\\to",
+    "⇒": "\\Rightarrow", "⟹": "\\Longrightarrow", "⊢": "\\vdash", "=>": "\\mapsto",
+    "≤": "\\le", "≥": "\\ge", "≠": "\\ne", "<=": "\\le", ">=": "\\ge", "!=": "\\ne",
+    "∈": "\\in", "∉": "\\notin", "∪": "\\cup", "∩": "\\cap", "⊆": "\\subseteq", "⊂": "\\subset",
+    "∅": "\\varnothing", "×": "\\times", "÷": "\\div", "*": "\\cdot", "−": "-",
+    "⊕": "\\oplus", "⊗": "\\otimes", "≼": "\\preceq", "½": "\\frac{1}{2}",
+    "ℕ": "\\mathbb{N}", "ℤ": "\\mathbb{Z}", "ℚ": "\\mathbb{Q}", "ℝ": "\\mathbb{R}",
+    "Nat": "\\mathbb{N}", "Int": "\\mathbb{Z}", "Rat": "\\mathbb{Q}",
+    "True": "\\top", "False": "\\bot"
+  },
+  "functions": {
+    "Nat.succ": { "arity": 1, "tex": "\\mathrm{S}\\left($1\\right)" },
+    "Nat.pred": { "arity": 1, "tex": "\\operatorname{pred}\\left($1\\right)" },
+    "Nat.add": { "arity": 2, "tex": "$1 + $2", "infix": true },
+    "Nat.sub": { "arity": 2, "tex": "$1 - $2", "infix": true },
+    "Nat.mul": { "arity": 2, "tex": "$1 \\cdot $2", "infix": true },
+    "Nat.pow": { "arity": 2, "tex": "{$1}^{$2}", "infix": true },
+    "Nat.div": { "arity": 2, "tex": "$1 \\operatorname{div} $2", "infix": true },
+    "Nat.mod": { "arity": 2, "tex": "$1 \\bmod $2", "infix": true },
+    "Nat.gcd": { "arity": 2, "tex": "\\gcd\\left($1, $2\\right)" },
+    "Nat.lcm": { "arity": 2, "tex": "\\operatorname{lcm}\\left($1, $2\\right)" },
+    "Nat.min": { "arity": 2, "tex": "\\min\\left($1, $2\\right)" },
+    "Nat.max": { "arity": 2, "tex": "\\max\\left($1, $2\\right)" },
+    "Nat.le": { "arity": 2, "tex": "$1 \\le $2", "infix": true },
+    "Nat.lt": { "arity": 2, "tex": "$1 < $2", "infix": true },
+    "Int.add": { "arity": 2, "tex": "$1 + $2", "infix": true },
+    "Int.sub": { "arity": 2, "tex": "$1 - $2", "infix": true },
+    "Int.mul": { "arity": 2, "tex": "$1 \\cdot $2", "infix": true },
+    "Int.neg": { "arity": 1, "tex": "-$1", "infix": true },
+    "Int.natAbs": { "arity": 1, "tex": "\\left|$1\\right|" },
+    "List.length": { "arity": 1, "tex": "\\operatorname{length}\\left($1\\right)" },
+    "And": { "arity": 2, "tex": "$1 \\land $2", "infix": true },
+    "Or": { "arity": 2, "tex": "$1 \\lor $2", "infix": true },
+    "Not": { "arity": 1, "tex": "\\neg $1", "infix": true },
+    "Eq": { "arity": 2, "tex": "$1 = $2", "infix": true },
+    "Iff": { "arity": 2, "tex": "$1 \\leftrightarrow $2", "infix": true }
+  }
+}

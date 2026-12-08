@@ -4,6 +4,14 @@ export function proofBeforeLine(text: string, line: number) {
   return text.split("\n").slice(0, line - 1).join("\n")
 }
 
+export function finishedLine(text: string, line: number, column: number) {
+  const row = text.split("\n")[line - 1]?.trimEnd() ?? ""
+  if (column <= row.length || row.trimStart().startsWith("--")) return undefined
+  if (row.endsWith(":") && /^\s*case\s/i.test(row)) return "header"
+  if (!row.endsWith(".")) return undefined
+  return /^\s*to show\s/i.test(row) ? "header" : "step"
+}
+
 export function previewSubgoals(text: string): Subgoal[] {
   return text.split("\n").flatMap((row, index) => {
     const match = /^( *)to show \[([A-Za-z]\w*)\]:\s*(.+?)\.?\s*$/i.exec(row)
@@ -21,6 +29,31 @@ export function subgoalPath(text: string, subgoals: Subgoal[], cursor: number) {
   return subgoals.filter((goal) => goal.line <= cursor && lines.slice(goal.line, cursor).every((line, index) => {
     return (line.trim() === "" && index < cursor - goal.line - 1) || (line.match(/^ */)?.[0].length ?? 0) >= goal.depth * 2
   }))
+}
+
+type ScopeCheck = { source: string; result: CheckResult }
+
+export function checkedSubgoals(text: string, ...checks: (ScopeCheck | null)[]): Subgoal[] {
+  const lines = text.split("\n")
+  return previewSubgoals(text).map((goal) => {
+    let end = goal.line
+    while (end < lines.length && (!lines[end].trim() || lines[end].trimStart().startsWith("--")
+      || (lines[end].match(/^ */)?.[0].length ?? 0) >= goal.depth * 2)) end++
+    const throughScope = lines.slice(0, end).join("\n").trimEnd()
+    let target = goal.target
+    for (const check of checks) {
+      const checked = check?.result.subgoals.find((item) => item.line === goal.line && item.label === goal.label)
+      if (!check || !checked) continue
+      const header = lines.slice(0, goal.line).join("\n").trimEnd()
+      if (proofBeforeLine(check.source, goal.line + 1).trimEnd() !== header) continue
+      target = checked.target || target
+      if (checked.closed != null && checked.end_line != null
+        && proofBeforeLine(check.source, checked.end_line + 1).trimEnd() === throughScope) {
+        return { ...goal, target, closed: checked.closed }
+      }
+    }
+    return { ...goal, target }
+  })
 }
 
 function parseGoals(trace: string | undefined) {
@@ -43,10 +76,11 @@ function parseGoals(trace: string | undefined) {
   })
 }
 
-export function inspectProof(entry: Entry, text: string, subgoals: Subgoal[], result: CheckResult | null, line: number) {
+export function inspectProof(entry: Entry, text: string, subgoals: Subgoal[], result: CheckResult | null, line: number, afterStep = false) {
   const selected = subgoalPath(text, subgoals, line).at(-1)
   const depth = (selected?.depth ?? 0) + 1
-  const states = (result?.states ?? []).filter((state) => state.depth === depth)
+  const states = (result?.states ?? []).filter((state) => state.depth === depth
+    && (!selected || subgoalPath(text, [selected], state.line).length > 0))
   const terminal = states.findLast((state) =>
     state.phase === (selected ? "subgoal" : "final") && state.line >= (selected?.line ?? 1))
   const before = states.filter((state) => state.phase === "before")
@@ -55,8 +89,10 @@ export function inspectProof(entry: Entry, text: string, subgoals: Subgoal[], re
     : before.findLast((state) => state.line === line)
       ?? before.find((state) => state.line > line && (!selected || subgoalPath(text, [selected], state.line).length > 0))
       ?? terminal
-  const goals = parseGoals(current?.text)
+  const step = afterStep ? result?.steps?.find((item) => item.line === line) : undefined
+  const goals = step ? step.after.flatMap(parseGoals) : parseGoals(current?.text)
   const declared = [...entry.variables ?? [], ...entry.hypotheses ?? []]
-  const closed = result?.status === "verified" && !current && selected?.line !== line
-  return { selected, current, goals, declared, closed }
+  const closed = step ? step.after.length === 0
+    : (selected ? selected.closed === true : result?.status === "verified") && !current
+  return { selected, current, goals, declared, closed, after: step?.line }
 }

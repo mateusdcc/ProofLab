@@ -355,6 +355,7 @@ Split each resulting conjunction and use the facts in the order requested by the
 
 [[entries]]
 id = "plus"
+notation = '$1 \oplus $2'
 section = "Addition by recursion"
 kind = "definition"
 title = "Recursive addition"
@@ -539,6 +540,7 @@ A change of goal is accepted when Lean can compute one expression into the other
 
 [[entries]]
 id = "times"
+notation = '$1 \otimes $2'
 section = "Multiplication by recursion"
 kind = "definition"
 title = "Recursive multiplication"
@@ -714,6 +716,7 @@ Try proving an intermediate fact if you do not immediately see a complete sequen
 
 [[entries]]
 id = "power"
+notation = '{$1}^{[$2]}'
 section = "Powers"
 kind = "definition"
 title = "Recursive exponentiation"
@@ -802,6 +805,7 @@ Look back at the lemma that interleaves four factors. Decide which two factors m
 
 [[entries]]
 id = "gap"
+notation = '$1 \preceq $2'
 section = "Order by an additive gap"
 kind = "definition"
 title = "Order by a gap"
@@ -875,6 +879,7 @@ With both equations in the local context, explain the last step using integer ar
 
 [[entries]]
 id = "factor"
+notation = '$1 \mid_{\!\mathrm{rec}} $2'
 section = "Divisibility by a factor"
 kind = "definition"
 title = "Divisibility by a factor"

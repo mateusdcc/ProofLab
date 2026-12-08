@@ -13,7 +13,7 @@ npm run tauri dev
 
 The desktop build is available through `npm run tauri build`. For a local browser development preview, use `npm run dev` and open `http://127.0.0.1:1420`. Stop that preview before starting Tauri in development mode.
 
-**Open deck** accepts an ordered TOML file. **Check proof** runs a check and enables model translation when a justification needs it. The editor checks deterministic steps as you type. On an empty or unfinished line, it can suggest a Lean-checked next step in gray. Press Tab to accept or Escape to dismiss. The keyword menu remains available as you type. Use `⌘K` or `Ctrl+K` for the command palette and `⌘P` or `Ctrl+P` for symbols. The right-hand **Generated Lean** tab shows the source produced by ProofScript.
+**Open deck** accepts an ordered TOML file. **Check proof** runs a check and enables model translation when a justification needs it. The goal inspector updates when you finish a step with a period or open an induction case with a colon. While you type an unfinished step, it shows the goal at the start of that line. The keyword menu remains available as you type. Use `⌘K` or `Ctrl+K` for the command palette and `⌘P` or `Ctrl+P` for symbols. The right-hand **Generated Lean** tab shows the source produced by ProofScript.
 
 ## Documentation and inspector
 
@@ -28,6 +28,8 @@ Open **Natural Numbers** from the command palette for a guided sequence of 48 ex
 Start with [Foundations](examples/foundations.toml) for 18 exercises and six worked examples. Worked examples have a book icon and come with a proof you can edit and inspect. Deck progress counts the exercises. Repeated `[[entries]]` tables specify the order. A theorem or proposition has a formal `goal`, optional typed `variables` and `hypotheses`, and an optional starter `proof`. A definition supplies a Lean `signature` and `value`. The `statement` field is the display text. An optional `latex` field provides exact MathJax notation, and `worked = true` labels a completed starter proof as a worked example. Keep the display statement consistent with the formal goal and hypotheses.
 
 The optional `guidance` field displays an exercise's docstring above the editor. Separate paragraphs with a blank line and enclose inline ProofScript in backticks. See the [Natural Numbers deck](examples/natural-numbers.toml) for examples.
+
+A deck definition can set `notation = '$1 \oplus $2'` to render applications in goals and local hypotheses. The numbered arguments correspond to the definition’s Lean parameters.
 
 ```toml
 title = "Equations"

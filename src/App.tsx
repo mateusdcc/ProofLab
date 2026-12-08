@@ -5,11 +5,12 @@ import {
   ArrowDown, ArrowRight, BookOpen, Braces, Check, CircleCheck, ChevronDown, ChevronRight, CircleAlert, CircleHelp,
   FolderOpen, Layers3, ListTree, Moon, PanelLeft, Play, Search, Settings2, Sparkles, Sun, Target, X,
 } from "lucide-react"
-import { checkProof, naturalNumbersDeck, openDeckSource, previousFoundationsKey, starterDeck, stored, suggestProofLine, type CheckResult, type Deck, type Entry, type Proofs } from "./deck"
+import { checkProof, naturalNumbersDeck, openDeckSource, previousFoundationsKey, starterDeck, stored, type CheckResult, type Deck, type Entry, type Proofs } from "./deck"
 import { MathFormula } from "./components/MathFormula"
 import ProofEditor, { type EditorApi } from "./components/ProofEditor"
 import { inspectorScrollContainer, Problems, ProofView } from "./components/ProofPanels"
-import { inspectProof, previewSubgoals, proofBeforeLine, subgoalPath } from "./proofState"
+import { checkedSubgoals, finishedLine, inspectProof, proofBeforeLine, subgoalPath } from "./proofState"
+import { deckNotation } from "./leanNotation"
 import { bindingReference, entryReference, unknownReference } from "./proofSymbols"
 import { referenceGroups, referenceTopics, type ReferenceDoc } from "./proofReference"
 import { DocumentationPages, WorkbenchTabs } from "./components/DocumentationTabs"
@@ -27,7 +28,8 @@ type InspectorSnapshot = {
   result: CheckResult | null
   goalTrace: GoalTrace | null
   cursor: { line: number; column: number }
-  inspectedLine: number
+  inspected: { line: number; column: number }
+  scopeTrace: GoalTrace | null
   tab: string
 }
 
@@ -121,11 +123,13 @@ function App() {
     const entry = initialEntry(deck, session)
     return initialCursor(deck, entry, proofSource(entry, session))
   })
-  const [inspectedLine, setInspectedLine] = useState(cursor.line)
+  const [inspected, setInspected] = useState(cursor)
   const [inspectorTab, setInspectorTab] = useState("state")
   const [checking, setChecking] = useState(false)
   const [result, setResult] = useState<CheckResult | null>(null)
   const [goalTrace, setGoalTrace] = useState<GoalTrace | null>(null)
+  const [scopeTrace, setScopeTrace] = useState<GoalTrace | null>(null)
+  const [navigatorPreview, setNavigatorPreview] = useState<{ item: Entry; top: number; left: number } | null>(null)
   const editor = useRef<EditorApi | null>(null)
   const navigatorList = useRef<HTMLDivElement>(null)
   const commandLauncher = useRef<HTMLButtonElement>(null)
@@ -147,12 +151,16 @@ function App() {
   const next = deck.entries.slice(position + 1).find((item) => item.kind !== "definition")
   const previous = position > 0 ? deck.entries[position - 1] : undefined
   const diagnostics = result?.diagnostics ?? noDiagnostics
-  const subgoals = useMemo(() => result?.subgoals ?? previewSubgoals(source), [result, source])
+  const notation = useMemo(() => deckNotation(deck), [deck])
+  const subgoals = useMemo(() => checkedSubgoals(source, goalTrace, scopeTrace), [source, goalTrace, scopeTrace])
+  const inspectedLine = inspected.line
   const activeSubgoals = subgoalPath(source, subgoals, inspectedLine)
-  const prefix = proofBeforeLine(source, inspectedLine)
-  const checkedPrefix = goalTrace !== null && proofBeforeLine(goalTrace.source, inspectedLine) === prefix
+  const finished = finishedLine(source, inspectedLine, inspected.column)
+  const boundary = inspectedLine + (finished ? 1 : 0)
+  const prefix = proofBeforeLine(source, boundary)
+  const checkedPrefix = goalTrace !== null && proofBeforeLine(goalTrace.source, boundary) === prefix
   const inspection = (!checkedPrefix ? goalTrace?.previous : undefined)
-    ?? inspectProof(entry, source, subgoals, goalTrace?.result ?? result, inspectedLine)
+    ?? inspectProof(entry, source, subgoals, goalTrace?.result ?? result, inspectedLine, checkedPrefix && finished === "step")
   const isDefinition = entry.kind === "definition"
   const complete = result?.status === "verified"
   const exercises = deck.entries.filter((item) => item.kind !== "definition" && !item.worked)
@@ -203,12 +211,14 @@ function App() {
   useEffect(() => {
     if (!viewerOpen || isDefinition || checkedPrefix || !prefix.trim()) return
     let canceled = false
-    // Checking only earlier lines lets the inspector update even if the draft line is unfinished.
+    // Include the active step only when the cursor has passed its terminator.
     const timer = window.setTimeout(() => {
       void checkProof(deck, entry, prefix, session.proofs, false).then((checked) => {
         if (!canceled && checked.states.length) {
-          setGoalTrace((trace) => trace && proofBeforeLine(trace.source, inspectedLine) === prefix
-            ? trace : { source: prefix, result: checked })
+          const snapshot = { source: prefix, result: checked }
+          setGoalTrace((trace) => trace && proofBeforeLine(trace.source, boundary) === prefix
+            ? trace : snapshot)
+          setScopeTrace((trace) => trace?.source.startsWith(prefix + "\n") ? trace : snapshot)
         }
       }).catch(() => { /* The full check reports errors and availability. */ })
     }, 60)
@@ -216,7 +226,7 @@ function App() {
       canceled = true
       window.clearTimeout(timer)
     }
-  }, [deck, entry, viewerOpen, isDefinition, prefix, inspectedLine, checkedPrefix])
+  }, [deck, entry, viewerOpen, isDefinition, prefix, boundary, checkedPrefix])
 
   function openDoc(doc: ReferenceDoc) {
     setOpenDocs((current) => current.some((item) => item.id === doc.id)
@@ -260,7 +270,10 @@ function App() {
         const checked = await checkProof(deck, entry, source, session.proofs, useModel)
         if (job !== latestJob.current) return
         setResult(checked)
-        if (checked.states.length) setGoalTrace({ source, result: checked })
+        if (checked.states.length) {
+          setGoalTrace({ source, result: checked })
+          setScopeTrace({ source, result: checked })
+        }
         if (checked.status === "verified") {
           setSession((current) => current.verified.includes(entry.id) ? current : { ...current, verified: [...current.verified, entry.id] })
         } else if (checked.status === "error" || checked.status === "open") {
@@ -290,7 +303,7 @@ function App() {
     rememberInspectorScroll()
     inspectorCache.current.set(cacheKey, {
       source, result: result?.status === "unavailable" ? null : result, goalTrace, cursor,
-      inspectedLine, tab: inspectorTab,
+      inspected, scopeTrace, tab: inspectorTab,
     })
   }
 
@@ -301,13 +314,15 @@ function App() {
     const position = saved?.cursor ?? initialCursor(nextDeck, nextEntry, nextSource)
     setResult(saved?.result ?? null)
     setGoalTrace(saved?.goalTrace ?? null)
+    setScopeTrace(saved?.scopeTrace ?? null)
     setChecking(!saved?.result)
     setCursor(position)
-    setInspectedLine(saved?.inspectedLine ?? position.line)
+    setInspected(saved?.inspected ?? position)
     setInspectorTab(saved?.tab ?? "state")
   }
 
   function select(item: Entry) {
+    setNavigatorPreview(null)
     setActiveTab("proof")
     setPalette(null)
     if (item.id === entry.id) return
@@ -329,15 +344,21 @@ function App() {
     for (const later of deck.entries.slice(position + 1)) {
       const key = inspectorKey(deck, later)
       const cached = inspectorCache.current.get(key)
-      if (cached) inspectorCache.current.set(key, { ...cached, result: null, goalTrace: null })
+      if (cached) inspectorCache.current.set(key, { ...cached, result: null, goalTrace: null, scopeTrace: null })
     }
-    // Keep the displayed goal until Lean has checked the prefix for the next line.
+    // Keep the displayed goal while Lean checks the newly edited prefix.
     setGoalTrace((trace) => trace && checkedPrefix ? { ...trace, previous: inspection } : trace)
     setSession((current) => ({
       ...current,
       proofs: { ...current.proofs, [entry.id]: text },
       verified: current.verified.filter((id) => deck.entries.findIndex((item) => item.id === id) < position),
     }))
+  }
+
+  function previewSymbol(item: Entry, element: HTMLElement) {
+    const bounds = element.getBoundingClientRect()
+    if (bounds.right + 200 > window.innerWidth) return
+    setNavigatorPreview({ item, top: Math.min(bounds.top, window.innerHeight - 145), left: bounds.right + 8 })
   }
 
   function importDeck(text: string, filename: string) {
@@ -480,7 +501,7 @@ function App() {
       {navigatorOpen && <aside className="navigator" aria-label="Symbol navigator">
         <div className="panel-heading"><span>Navigator</span><Button className="icon-button" title="Find a symbol" aria-label="Search symbols" onClick={() => setPalette("symbols")}><Search size={15} /></Button></div>
         <div className="deck-heading"><div className="deck-icon"><BookOpen size={17} /></div><div><strong>{deck.title}</strong><code>{deck.filename}</code></div></div>
-        <div className="symbol-list" ref={navigatorList}>
+        <div className="symbol-list" ref={navigatorList} onScroll={() => setNavigatorPreview(null)}>
           {groups.map((group, index) => {
             const groupKey = `${index}:${group.name}`
             const expanded = !collapsed.includes(groupKey)
@@ -492,8 +513,14 @@ function App() {
                 const definition = item.kind === "definition"
                 const active = item.id === entry.id
                 const Icon = definition ? Braces : item.worked ? BookOpen : Target
-                return <button className={`symbol-row ${active ? "selected" : ""}`} key={item.id} aria-current={active ? "page" : undefined} title={item.worked ? `${item.title} (worked example)` : item.title} onClick={() => select(item)}>
-                  <Icon size={14} className={definition ? "definition-icon" : "theorem-icon"} /><span>{item.title}</span>
+                return <button className={`symbol-row ${active ? "selected" : ""}`} key={item.id} aria-current={active ? "page" : undefined}
+                  aria-describedby={navigatorPreview?.item.id === item.id ? "navigator-preview" : undefined}
+                  onPointerEnter={(event) => { if (event.pointerType !== "touch") previewSymbol(item, event.currentTarget) }}
+                  onPointerLeave={() => setNavigatorPreview(null)}
+                  onFocus={(event) => { if (event.currentTarget.matches(":focus-visible")) previewSymbol(item, event.currentTarget) }}
+                  onBlur={() => setNavigatorPreview(null)} onClick={() => select(item)}>
+                  <Icon size={14} className={definition ? "definition-icon" : "theorem-icon"} />
+                  <span className="symbol-label"><span>{item.title}</span><code>[{item.id}]</code></span>
                   {session.verified.includes(item.id) && <Check size={13} className="done-text symbol-state" />}
                   {active && !session.verified.includes(item.id) && <span className="symbol-active-dot" />}
                 </button>
@@ -506,6 +533,11 @@ function App() {
           <progress max={Math.max(propositionCount, 1)} value={completedExercises} aria-label="Verified propositions" />
         </div>
       </aside>}
+      {navigatorOpen && !palette && !settingsOpen && navigatorPreview && <div id="navigator-preview" role="tooltip" className="navigator-tooltip"
+        style={{ top: navigatorPreview.top, left: navigatorPreview.left, maxWidth: window.innerWidth - navigatorPreview.left - 10 }}>
+        <code>[{navigatorPreview.item.id}]</code>
+        <MathFormula text={navigatorPreview.item.statement} latex={navigatorPreview.item.latex} notation={notation} wrap />
+      </div>}
 
       <main className="main-pane">
         <Tabs value={activeTab} onValueChange={setActiveTab} className="workbench-tabs" activationMode="manual">
@@ -526,13 +558,16 @@ function App() {
                     </span>
                   </div>
                 </div>
-                <div className="formal-statement"><MathFormula text={entry.statement} latex={entry.latex} display /></div>
+                <code className="proposition-reference">[{entry.id}]</code>
+                <div className="formal-statement"><MathFormula text={entry.statement} latex={entry.latex} notation={notation} display wrap={wrapTargets} /></div>
                 {entry.description && <p>{entry.description}</p>}
               </div>
               {!!activeSubgoals.length && <div className="subgoal-stack">
-                {activeSubgoals.map((goal) => <button className="subgoal-row" style={{ paddingLeft: 20 + (goal.depth - 1) * 16 }} key={goal.line} onClick={() => reveal(goal.line)}>
+                {activeSubgoals.map((goal) => <button className={`subgoal-row${goal.closed ? " solved" : ""}`} style={{ paddingLeft: 20 + (goal.depth - 1) * 16 }} key={goal.line} onClick={() => reveal(goal.line)}>
                   <span className="subgoal-arrow">↳</span><span className="subgoal-name">{goal.case ? "Case" : "Subgoal"}</span><code>{goal.label}</code>
-                  {goal.target && <strong><MathFormula text={goal.target} /></strong>}<ChevronDown size={13} className="subgoal-chevron" />
+                  {goal.target && <strong><MathFormula text={goal.target} notation={notation} wrap={wrapTargets} /></strong>}
+                  {goal.closed != null && <span className="scope-state">{goal.closed ? <><Check size={13} /> Solved</> : "Open"}</span>}
+                  <ChevronDown size={13} className="subgoal-chevron" />
                 </button>)}
               </div>}
             </section>
@@ -545,8 +580,7 @@ function App() {
                 {entry.guidance?.trim() && <ProofGuide key={`guide:${deck.key}:${entry.id}`} text={entry.guidance} expanded={guideExpanded} />}
                 <ProofEditor key={`${deck.key}:${entry.id}`} text={source} references={references} diagnostics={diagnostics}
                   initialCursor={cursor}
-                  onEdit={edit} onCursor={(line, column) => setCursor({ line, column })} onInspect={setInspectedLine}
-                  suggest={(earlier, indent, following) => suggestProofLine(deck, entry, earlier, session.proofs, indent, following)}
+                  onEdit={edit} onCursor={(line, column) => setCursor({ line, column })} onInspect={(line, column) => setInspected({ line, column })}
                   resolveReference={resolveReference} openDoc={openDoc} onReady={(api) => { editor.current = api }} />
                 {complete && next && <Button className="next-button" variant="outline" onClick={() => select(next)}><Check size={14} /> Next proposition <ArrowRight size={15} /></Button>}
               </section>}
@@ -557,7 +591,7 @@ function App() {
 
       {viewerOpen && <ProofView deck={deck} verified={session.verified} openDoc={openDoc} entry={entry}
         inspection={inspection} result={result} lean={result?.lean || goalTrace?.result.lean || ""}
-        wrapTargets={wrapTargets}
+        wrapTargets={wrapTargets} notation={notation}
         step={showStepTrace ? goalTrace?.result.steps?.findLast((step) => step.line <= inspectedLine) : undefined}
         tab={inspectorTab} pane={inspectorPane} scrollTop={inspectorScroll.current.get(inspectorTabKey) ?? 0}
         onTabChange={(tab) => { rememberInspectorScroll(); setInspectorTab(tab) }}

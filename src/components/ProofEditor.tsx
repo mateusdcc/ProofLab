@@ -7,7 +7,6 @@ import { autocompletion, type CompletionContext } from "@codemirror/autocomplete
 import { setDiagnostics } from "@codemirror/lint"
 import { tags } from "@lezer/highlight"
 import type { Diagnostic } from "../deck"
-import { inlineCompletion } from "./inlineCompletion"
 import { keywordOptions, keywordPattern, methodOptions, methodPattern, type ReferenceDoc } from "../proofReference"
 import { referenceHover } from "./referenceHover"
 
@@ -45,7 +44,6 @@ type Props = {
   onEdit: (text: string) => void
   onCursor: (line: number, column: number) => void
   onInspect: (line: number, column: number) => void
-  suggest: (earlier: string, indent: number, following: string) => Promise<string | null>
   resolveReference: (name: string, line: number) => ReferenceDoc | undefined
   openDoc: (doc: ReferenceDoc) => void
   onReady: (api: EditorApi | null) => void
@@ -79,7 +77,6 @@ export default function ProofEditor(props: Props) {
           placeholder("Write a proof step…"),
           autocompletion({ override: [complete], activateOnTyping: true }),
           referenceHover((name, line) => current.current.resolveReference(name, line), (doc) => current.current.openDoc(doc)),
-          inlineCompletion((earlier, indent, following) => current.current.suggest(earlier, indent, following)),
           EditorView.updateListener.of((update) => {
             if (update.docChanged) current.current.onEdit(update.state.doc.toString())
             if (update.selectionSet || update.docChanged) reportCursor(update.view)

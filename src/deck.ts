@@ -11,6 +11,7 @@ export type Entry = {
   kind: "definition" | "theorem" | "proposition"
   statement: string
   latex?: string
+  notation?: string
   worked?: boolean
   goal?: string
   signature?: string
@@ -25,7 +26,7 @@ export type Entry = {
 export type Deck = { title: string; entries: Entry[]; source: string; filename: string; key: string }
 export type Diagnostic = { line: number; severity: "error" | "warning" | "info"; source: string; message: string }
 export type ProofState = { line: number; depth: number; phase: "before" | "subgoal" | "final"; text: string }
-export type Subgoal = { line: number; depth: number; label: string; target: string; case?: boolean }
+export type Subgoal = { line: number; depth: number; label: string; target: string; case?: boolean; end_line?: number; closed?: boolean | null }
 export type StepTrace = {
   line: number
   tactic: string
@@ -75,6 +76,7 @@ export function parseDeck(source: string, filename: string): Deck {
       || item.guidance !== undefined && typeof item.guidance !== "string"
       || item.proof !== undefined && typeof item.proof !== "string"
       || item.latex !== undefined && typeof item.latex !== "string"
+      || item.notation !== undefined && (item.kind !== "definition" || typeof item.notation !== "string")
       || item.worked !== undefined && typeof item.worked !== "boolean") {
       throw new Error(`${item.id} has invalid entry metadata.`)
     }
@@ -127,10 +129,6 @@ async function kernelRequest<T>(command: string, route: string, request: object)
 
 export function checkProof(deck: Deck, entry: Entry, proof: string, proofs: Proofs, useModel: boolean) {
   return kernelRequest<CheckResult>("check_proof", "check", { deck: deck.source, active: entry.id, proof, proofs, use_model: useModel })
-}
-
-export function suggestProofLine(deck: Deck, entry: Entry, proof: string, proofs: Proofs, indent: number, following: string) {
-  return kernelRequest<string | null>("inline_completion", "inline", { deck: deck.source, active: entry.id, proof, proofs, indent, following })
 }
 
 export function readableMath(term: string) {

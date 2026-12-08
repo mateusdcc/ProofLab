@@ -2,11 +2,12 @@ import { AlertCircle, AlertTriangle, Check, ChevronRight, Clipboard, CodeXml, Co
 import { useLayoutEffect, useState, type RefObject } from "react"
 import { MathFormula } from "./MathFormula"
 import { Button, Tabs, TabsContent, TabsList, TabsTrigger } from "./ui/workspace"
-import { readableMath, type Binder, type CheckResult, type Deck, type Diagnostic, type Entry, type StepTrace, type Subgoal } from "../deck"
+import type { Binder, CheckResult, Deck, Diagnostic, Entry, StepTrace, Subgoal } from "../deck"
 import type { inspectProof } from "../proofState"
 import { bindingReference } from "../proofSymbols"
 import type { ReferenceDoc } from "../proofReference"
 import { InspectorCatalog } from "./InspectorCatalog"
+import type { MathNotation } from "../leanNotation"
 
 type ProofViewProps = {
   deck: Deck
@@ -15,6 +16,7 @@ type ProofViewProps = {
   result: CheckResult | null
   lean: string
   wrapTargets: boolean
+  notation: MathNotation
   step?: StepTrace
   tab: string
   pane: RefObject<HTMLElement | null>
@@ -33,11 +35,11 @@ export function inspectorScrollContainer(pane: HTMLElement | null) {
   return panel?.querySelector<HTMLElement>(".inspector-catalog-list") ?? panel
 }
 
-function ContextList({ context, open }: { context: Binder[]; open: (binder: Binder) => void }) {
+function ContextList({ context, notation, open }: { context: Binder[]; notation: MathNotation; open: (binder: Binder) => void }) {
   if (!context.length) return <p className="inspector-empty">No local bindings.</p>
   return <div className="inspector-context-list">{context.map((binder) => <button className="inspector-binding" key={binder.id}
     onClick={() => open(binder)} title={"Open documentation for " + binder.id}>
-    <code>{binder.id}</code><span>:</span><code>{readableMath(binder.type)}</code>
+    <code>{binder.id}</code><span>:</span><MathFormula text={binder.type} notation={notation} wrap />
   </button>)}</div>
 }
 
@@ -62,7 +64,7 @@ function StepTracePanel({ step }: { step: StepTrace }) {
   </details>
 }
 
-export function ProofView({ deck, entry, inspection, result, lean, wrapTargets, step, tab, pane, scrollTop, onTabChange, subgoals, verified, checking, reveal, openDoc, close }: ProofViewProps) {
+export function ProofView({ deck, entry, inspection, result, lean, wrapTargets, notation, step, tab, pane, scrollTop, onTabChange, subgoals, verified, checking, reveal, openDoc, close }: ProofViewProps) {
   const [copied, setCopied] = useState(false)
   useLayoutEffect(() => {
     const frame = window.requestAnimationFrame(() => {
@@ -72,12 +74,14 @@ export function ProofView({ deck, entry, inspection, result, lean, wrapTargets, 
     return () => window.cancelAnimationFrame(frame)
   }, [deck.key, entry.id, tab, pane, scrollTop])
 
-  const { selected, current, goals, declared, closed } = inspection
+  const { selected, current, goals, declared, closed, after } = inspection
+  const scopeSolved = closed && selected?.closed === true
   const activeGoal = goals[0]
   const context = closed ? declared : activeGoal?.context ?? declared
   const target = activeGoal?.target ?? selected?.target ?? entry.goal
   const isDefinition = entry.kind === "definition"
-  const status = checking ? "Checking with Lean"
+  const status = scopeSolved ? (selected?.case ? "Case solved" : "Subgoal solved")
+    : checking && !after ? "Checking with Lean"
     : result?.status === "verified" ? "Proof verified"
       : result?.status === "definition" ? "Definition checked"
         : result?.status === "error" ? "Proof has errors"
@@ -112,41 +116,42 @@ export function ProofView({ deck, entry, inspection, result, lean, wrapTargets, 
       <TabsContent value="state" className="proof-scroll inspector-goals">
         <div className="inspector-statusline">
           <div className="viewer-status">
-            <span className={"status-dot " + (checking ? "busy" : result?.status === "verified" || result?.status === "definition" ? "done" : result?.status === "error" ? "error" : "open")} />
+            <span className={"status-dot " + (scopeSolved || result?.status === "verified" || result?.status === "definition" ? "done" : checking && !after ? "busy" : result?.status === "error" ? "error" : "open")} />
             {status}
           </div>
-          {current && !closed && !isDefinition && <code>Ln {current.line}</code>}
+          {(after ?? current?.line) && !isDefinition && <code>Ln {after ?? current?.line}</code>}
         </div>
         {!!result?.translated && <div className="translation-note">{result.translated} translated {result.translated === 1 ? "step" : "steps"}</div>}
         {isDefinition && <section className="inspector-target">
-          <h3>Definition</h3><MathFormula text={entry.value ?? ""} wrap={wrapTargets} />
+          <h3>Definition</h3><MathFormula text={entry.value ?? ""} notation={notation} wrap={wrapTargets} />
         </section>}
-        {closed && <div className="viewer-empty"><Check size={16} /> No remaining goals.</div>}
+        {closed && <div className="viewer-empty"><Check size={16} /> {selected ? "No goals remain at this point in " + selected.label + "." : "No remaining goals."}</div>}
         {!isDefinition && !closed && <>
           <section className="inspector-target">
-            <h3>{result?.status === "verified" && current ? "Before line " + current.line : "Target"}{selected && <code>{selected.label}</code>}</h3>
-            <MathFormula text={"⊢ " + (target ?? "")} wrap={wrapTargets} />
+            <h3>{after ? "After line " + after : result?.status === "verified" && current ? "Before line " + current.line : "Target"}{selected && <code>{selected.label}</code>}</h3>
+            <MathFormula text={"⊢ " + (target ?? "")} notation={notation} wrap={wrapTargets} />
           </section>
           <details className="inspector-disclosure" open>
             <summary><ChevronRight size={14} /> Local context <small>{context.length}</small></summary>
-            <ContextList context={context} open={openBinding} />
+            <ContextList context={context} notation={notation} open={openBinding} />
           </details>
           {goals.length > 1 && <details className="inspector-disclosure">
             <summary><ChevronRight size={14} /> Other goals <small>{goals.length - 1}</small></summary>
             <div className="inspector-other-goals">{goals.slice(1).map((goal, index) => <section key={index}>
               <h3>{goal.name || "Goal " + (index + 2)}</h3>
-              <MathFormula text={"⊢ " + goal.target} wrap={wrapTargets} />
-              {(goal.context.length !== context.length || goal.context.some((binding, i) => binding.id !== context[i]?.id || binding.type !== context[i]?.type)) && <ContextList context={goal.context} open={openBinding} />}
+              <MathFormula text={"⊢ " + goal.target} notation={notation} wrap={wrapTargets} />
+              {(goal.context.length !== context.length || goal.context.some((binding, i) => binding.id !== context[i]?.id || binding.type !== context[i]?.type)) && <ContextList context={goal.context} notation={notation} open={openBinding} />}
             </section>)}</div>
           </details>}
         </>}
         {step && <StepTracePanel step={step} />}
-        {!isDefinition && subgoals.length > 0 && <details className="inspector-disclosure">
-          <summary><ChevronRight size={14} /> Proof outline <small>{subgoals.length}</small></summary>
+        {!isDefinition && subgoals.length > 0 && <details className="inspector-disclosure" open>
+          <summary><ChevronRight size={14} /> Proof outline <small>{subgoals.filter((goal) => goal.closed).length} / {subgoals.length} solved</small></summary>
           <div className="outline-tree">
             {subgoals.map((goal) => <button key={goal.line} className={selected?.line === goal.line && selected.label === goal.label ? "active" : ""}
               style={{ paddingLeft: 9 + (goal.depth - 1) * 13 }} onClick={() => reveal(goal.line)}>
-              <CornerDownRight size={13} /><code>{goal.label}</code><span>{readableMath(goal.target)}</span>
+              {goal.closed ? <Check size={13} className="done-text" /> : <CornerDownRight size={13} />}
+              <code>{goal.label}</code><span className={goal.closed ? "done-text" : ""}>{goal.closed ? "Solved" : goal.closed === false ? "Open" : "Unchecked"}</span>
             </button>)}
           </div>
         </details>}

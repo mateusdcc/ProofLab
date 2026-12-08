@@ -84,6 +84,8 @@ pub struct Subgoal {
     line: usize,
     depth: usize,
     case: bool,
+    end_line: usize,
+    closed: Option<bool>,
 }
 
 #[derive(Debug, Serialize)]
@@ -309,7 +311,13 @@ fn check_inner(request: &CheckRequest, model: &mut model::Model) -> Result<Check
             .find(|state| {
                 state.line == case.line && state.phase == "before" && state.depth == case.depth + 1
             })
-            .and_then(|state| state.text.lines().find_map(|line| line.strip_prefix("⊢ ")))
+            .and_then(|state| {
+                state
+                    .text
+                    .split_once("\n⊢ ")
+                    .map(|(_, target)| target)
+                    .or_else(|| state.text.strip_prefix("⊢ "))
+            })
         {
             case.target = target.to_string();
         }

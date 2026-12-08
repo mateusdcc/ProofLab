@@ -179,6 +179,7 @@ struct Frame {
     pending: Option<(String, Reference)>,
     induction: Option<String>,
     line: usize,
+    subgoal: Option<usize>,
 }
 
 pub fn lint(source: &str) -> Vec<Diagnostic> {
@@ -214,6 +215,7 @@ pub(crate) fn compile(
         pending: None,
         induction: None,
         line: 1,
+        subgoal: None,
     }];
     for (index, raw) in source.lines().enumerate() {
         let line = index + 1;
@@ -235,7 +237,7 @@ pub(crate) fn compile(
             continue;
         }
         while frames.len() > level + 1 {
-            finish_frame(&mut frames, &mut output, checking);
+            finish_frame(&mut frames, &mut output, checking, explain, line - 1);
         }
         let frame = frames.last_mut().unwrap();
         if let Some((label, reference)) = frame.pending.take() {
@@ -246,12 +248,15 @@ pub(crate) fn compile(
                 Ok((label, tactic, references)) => {
                     output.push(level + 1, at, &tactic);
                     output.trace(level + 2, at, "before");
+                    let subgoal = output.subgoals.len();
                     output.subgoals.push(Subgoal {
                         label,
                         target: String::new(),
                         line,
                         depth: level + 1,
                         case: true,
+                        end_line: line,
+                        closed: None,
                     });
                     frames.push(Frame {
                         target: String::new(),
@@ -260,6 +265,7 @@ pub(crate) fn compile(
                         pending: None,
                         induction: None,
                         line,
+                        subgoal: Some(subgoal),
                     });
                 }
                 Err((severity, engine, message)) => output
@@ -286,12 +292,15 @@ pub(crate) fn compile(
                             kind: "subgoal",
                         },
                     ));
+                    let subgoal = output.subgoals.len();
                     output.subgoals.push(Subgoal {
                         label,
                         target: goal.clone(),
                         line,
                         depth: level + 1,
                         case: false,
+                        end_line: line,
+                        closed: None,
                     });
                     frames.push(Frame {
                         target: goal,
@@ -300,6 +309,7 @@ pub(crate) fn compile(
                         pending: None,
                         induction: None,
                         line,
+                        subgoal: Some(subgoal),
                     });
                 }
                 Ok(_) => output.diagnostics.push(Diagnostic::new(
@@ -352,9 +362,10 @@ pub(crate) fn compile(
             }
         }
     }
-    frames[0].line = source.split('\n').count();
+    let end_line = source.split('\n').count();
+    frames[0].line = end_line;
     while !frames.is_empty() {
-        finish_frame(&mut frames, &mut output, checking);
+        finish_frame(&mut frames, &mut output, checking, explain, end_line);
     }
     output
 }
@@ -405,13 +416,32 @@ fn induction_case(
     ))
 }
 
-fn finish_frame(frames: &mut Vec<Frame>, output: &mut Compiled, checking: bool) {
+fn finish_frame(
+    frames: &mut Vec<Frame>,
+    output: &mut Compiled,
+    checking: bool,
+    explain: bool,
+    end_line: usize,
+) {
     let depth = frames.len();
     let frame = frames.pop().unwrap();
     let source = checking.then_some(frame.line);
     if frame.empty {
         output.trace(depth, source, "before");
         output.push(depth, source, "skip");
+    }
+    if let Some(index) = frame.subgoal {
+        let goal = &mut output.subgoals[index];
+        goal.end_line = end_line;
+        let header = goal.line;
+        if checking && explain {
+            output.probe(
+                depth,
+                Some(header),
+                "prooflab_internal_after",
+                Some("scope_end"),
+            );
+        }
     }
     if let Some(source) = source {
         output.lines.push(Line {

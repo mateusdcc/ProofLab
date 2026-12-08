@@ -143,6 +143,7 @@ fn run(program: Program, result: &mut CheckResult, definition: bool) -> Result<(
     let mut trusted = false;
     let mut fallback = None;
     let mut trace = HashMap::<usize, StepDetails>::new();
+    let mut scopes = HashMap::new();
     for raw in stdout.lines() {
         let Ok(message) = serde_json::from_str::<Message>(raw) else {
             continue;
@@ -162,6 +163,12 @@ fn run(program: Program, result: &mut CheckResult, definition: bool) -> Result<(
         }
         if message.severity == "information" && origin.and_then(|row| row.source).is_some() {
             match phase {
+                Some("scope_end") => {
+                    if let Ok(goals) = serde_json::from_str::<Vec<String>>(&message.data) {
+                        scopes.insert(line, goals.is_empty());
+                    }
+                    continue;
+                }
                 Some("step") => {
                     trace.entry(line).or_default().after = serde_json::from_str(&message.data).ok();
                     continue;
@@ -285,6 +292,12 @@ fn run(program: Program, result: &mut CheckResult, definition: bool) -> Result<(
         .filter(|item| item.severity == "error")
         .map(|item| item.line)
         .min();
+    for goal in &mut result.subgoals {
+        goal.closed = scopes
+            .get(&goal.line)
+            .copied()
+            .filter(|closed| !closed || failed_line.is_none_or(|line| line > goal.end_line));
+    }
     let mut tactics = HashMap::<usize, Vec<&str>>::new();
     for row in &program.lines {
         if let Some(line) = row.source

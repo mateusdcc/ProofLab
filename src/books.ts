@@ -157,8 +157,11 @@ export function resolveBooks<T extends ListedBook>(root: string, lookup: (id: st
 
 export function loadBookLibrary(): BookLibrary {
   const saved = stored<{ books?: BookLibrary; schemaVersion?: number } | null>(libraryKey, null)
-  return saved?.schemaVersion === 1 && saved.books && typeof saved.books === "object" && !Array.isArray(saved.books)
-    ? saved.books : {}
+  const books: BookLibrary = Object.create(null)
+  if (saved?.schemaVersion === 1 && saved.books && typeof saved.books === "object" && !Array.isArray(saved.books)) {
+    Object.assign(books, saved.books)
+  }
+  return books
 }
 
 function installedBooks(library: BookLibrary, id: string) {
@@ -236,7 +239,8 @@ export async function installBook(id: string, catalog: ListedBook[]) {
       throw new Error(`Book ID ${book.id} is already installed from ${installed.repository}.`)
     }
   }
-  const updated = { ...current, ...Object.fromEntries(editions.map((book) => [book.id, book])) }
+  const updated: BookLibrary = Object.assign(Object.create(null), current)
+  for (const book of editions) updated[book.id] = book
   // Validate affected compositions before changing the installed library.
   const changed = new Set(editions.filter((book) => !sameEdition(current[book.id], book)).map((book) => book.id))
   for (const installed of Object.keys(updated)) {

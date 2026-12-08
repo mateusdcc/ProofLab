@@ -13,6 +13,7 @@ export type Entry = {
   latex?: string
   notation?: string
   worked?: boolean
+  library?: boolean
   goal?: string
   signature?: string
   value?: string
@@ -84,7 +85,8 @@ export function parseDeck(source: string, filename: string): Deck {
       || item.proof !== undefined && typeof item.proof !== "string"
       || item.latex !== undefined && typeof item.latex !== "string"
       || item.notation !== undefined && (item.kind !== "definition" || typeof item.notation !== "string")
-      || item.worked !== undefined && typeof item.worked !== "boolean") {
+      || item.worked !== undefined && typeof item.worked !== "boolean"
+      || item.library !== undefined && typeof item.library !== "boolean") {
       throw new Error(`${item.id} has invalid entry metadata.`)
     }
     for (const binders of [item.variables, item.hypotheses]) {

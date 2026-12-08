@@ -1,6 +1,8 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
 use prooflab_kernel::{ArgumentCompletion, ArgumentRequest, CheckRequest, CheckResult, InlineRequest};
+mod book_files;
+mod book_runtime;
 mod settings;
 
 #[tauri::command]
@@ -55,6 +57,9 @@ fn main() {
             inline_completion,
             complete_arguments,
             read_deck,
+            book_files::read_book_file,
+            book_runtime::mathlib_runtime_status,
+            book_runtime::install_mathlib_runtime,
             settings::read_display_settings,
             settings::write_display_settings
         ])

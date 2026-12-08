@@ -3,7 +3,7 @@ import { isTauri, invoke } from "@tauri-apps/api/core"
 import { open } from "@tauri-apps/plugin-dialog"
 import {
   ArrowDown, ArrowRight, BookOpen, Braces, Check, CircleCheck, ChevronDown, ChevronRight, CircleAlert, CircleHelp,
-  FolderOpen, Layers3, ListTree, Moon, PanelLeft, Play, Search, Settings2, Sparkles, Sun, Target, X,
+  FolderOpen, Layers3, ListTree, Moon, PanelLeft, Play, Search, Settings2, Sparkles, Store, Sun, Target, X,
 } from "lucide-react"
 import { checkProof, completeArguments, naturalNumbersDeck, openDeckSource, previousFoundationsKey, starterDeck, stored, type CheckResult, type Deck, type Entry, type Proofs } from "./deck"
 import { MathFormula } from "./components/MathFormula"
@@ -18,7 +18,9 @@ import { ReferenceArticle } from "./components/ReferenceDoc"
 import { SettingsPanel } from "./components/SettingsPanel"
 import { useDisplaySettings } from "./settings"
 import { layoutFields, resolvedLayout, themeNames, themeLayouts } from "./themes"
-import { Button, CommandDialog, CommandGroup, CommandItem, Tabs } from "./components/ui/workspace"
+import { Button, CommandDialog, CommandGroup, CommandItem, Tabs, TabsContent } from "./components/ui/workspace"
+import { BookMarketplace, BookSwitcher } from "./components/BookMarketplace"
+import { composeBook, errorMessage, isExercise, loadBookLibrary, readBookSession, saveBookSession, type ReadingDeck } from "./books"
 
 type Palette = "commands" | "symbols" | "themes" | "language" | "docs" | null
 type Session = { proofs: Proofs; verified: string[]; active?: string }
@@ -40,24 +42,29 @@ const mac = /Mac/.test(navigator.platform)
 const mod = mac ? "⌘" : "Ctrl"
 const sampleId = "linear_equation"
 
-function initialDeck() {
-  const saved = stored<{ source: string; filename: string; bundled?: string } | null>("prooflab.deck", null)
+type SavedDeck = { source: string; filename: string; bundled?: string; bookId?: string }
+
+function initialDeck(): ReadingDeck {
+  const saved = stored<SavedDeck | null>("prooflab.deck", null)
   if (saved?.bundled === naturalNumbersDeck.key) return naturalNumbersDeck
   try {
+    if (saved?.bookId) return composeBook(loadBookLibrary(), saved.bookId)
     return saved ? openDeckSource(saved.source, saved.filename) : starterDeck
   } catch {
     return starterDeck
   }
 }
 
-function getSession(deck: Deck) {
+function getSession(deck: ReadingDeck) {
+  if (deck.book) return readBookSession(deck)
   const current = stored<Session | null>(`prooflab.session.${deck.key}`, null)
   if (current) return current
   return deck.key === starterDeck.key ? stored(`prooflab.session.${previousFoundationsKey}`, blankSession) : blankSession
 }
 
-function initialEntry(deck: Deck, session: Session) {
+function initialEntry(deck: ReadingDeck, session: Session) {
   return deck.entries.find((entry) => entry.id === session.active)
+    ?? deck.entries.find((entry) => deck.book && deck.book.owners[entry.id] === deck.book.id)
     ?? (deck.key === starterDeck.key ? deck.entries.find((entry) => entry.id === sampleId) : deck.entries[0])
     ?? deck.entries[0]
 }
@@ -72,20 +79,21 @@ function initialCursor(deck: Deck, entry: Entry, source: string) {
   return { line, column: indent + 1 }
 }
 
-function inspectorKey(deck: Deck, entry: Entry) {
-  return `${deck.key}:${entry.id}`
+function inspectorKey(deck: ReadingDeck, entry: Entry) {
+  return `${deck.key}:${deck.book?.revision ?? ""}:${entry.id}`
 }
 
-function useLocalSave(key: string, value: unknown) {
+function useSessionSave(deck: ReadingDeck, session: Session) {
   const [error, setError] = useState(false)
   useEffect(() => {
     try {
-      localStorage.setItem(key, JSON.stringify(value))
+      if (deck.book) saveBookSession(deck, session)
+      else localStorage.setItem(`prooflab.session.${deck.key}`, JSON.stringify(session))
       setError(false)
     } catch {
       setError(true)
     }
-  }, [key, value])
+  }, [deck, session])
   return error
 }
 
@@ -107,6 +115,16 @@ function ProofGuide({ text, expanded }: { text: string; expanded: boolean }) {
 function App() {
   const [deck, setDeck] = useState(initialDeck)
   const [session, setSession] = useState(() => getSession(deck))
+  const [bookLibrary, setBookLibrary] = useState(loadBookLibrary)
+  const [recentImport, setRecentImport] = useState<Deck | null>(() => {
+    const saved = stored<SavedDeck | null>("prooflab.recent-import", null)
+    try {
+      if (!deck.book && ![starterDeck.key, naturalNumbersDeck.key].includes(deck.key)) return deck
+      return saved ? openDeckSource(saved.source, saved.filename) : null
+    } catch { return null }
+  })
+  const [runtimeStatus, setRuntimeStatus] = useState<"unknown" | "missing" | "installing" | "ready">("unknown")
+  const [runtimeError, setRuntimeError] = useState("")
   const { settings, update: updateSettings, error: settingsError } = useDisplaySettings()
   const { theme, themeLayouts: themeOverrides, guideHeight, guideExpanded, wrapTargets, showStepTrace, showInlineGoals } = settings
   const [settingsOpen, setSettingsOpen] = useState(false)
@@ -135,7 +153,7 @@ function App() {
   const commandLauncher = useRef<HTMLButtonElement>(null)
   const settingsReturn = useRef<HTMLElement | null>(null)
   const fileInput = useRef<HTMLInputElement>(null)
-  const saveError = useLocalSave(`prooflab.session.${deck.key}`, session)
+  const saveError = useSessionSave(deck, session)
   const scheduledCheck = useRef<number | undefined>(undefined)
   const latestJob = useRef(0)
   const inFlight = useRef<Promise<void> | null>(null)
@@ -144,11 +162,19 @@ function App() {
   const inspectorScroll = useRef(new Map<string, number>())
 
   const entry = initialEntry(deck, session)
+  const owner = deck.book?.owners[entry.id]
+  const scopedDeck = useMemo(() => owner && owner !== deck.book?.id ? composeBook(bookLibrary, owner) : deck, [bookLibrary, deck, owner])
+  const scopedPosition = scopedDeck.entries.findIndex((item) => item.id === entry.id)
+  const scopedEntry = scopedDeck.entries[scopedPosition] ?? entry
+  const needsRuntime = native && scopedDeck.book?.runtime === "mathlib"
+  const canCheck = !needsRuntime || runtimeStatus === "ready"
+  const marketplaceOpen = activeTab === "marketplace"
   const source = proofSource(entry, session)
   const cacheKey = inspectorKey(deck, entry)
   const inspectorTabKey = `${cacheKey}:${inspectorTab}`
   const position = deck.entries.indexOf(entry)
-  const next = deck.entries.slice(position + 1).find((item) => item.kind !== "definition")
+  const next = deck.entries.slice(position + 1).find((item) => item.kind !== "definition" && !item.library
+    && (!deck.book || deck.book.owners[item.id] === owner))
   const previous = position > 0 ? deck.entries[position - 1] : undefined
   const diagnostics = result?.diagnostics ?? noDiagnostics
   const notation = useMemo(() => deckNotation(deck), [deck])
@@ -165,10 +191,32 @@ function App() {
     ?? inspectProof(entry, source, subgoals, goalTrace?.result ?? result, inspectedLine, checkedPrefix && finished === "step")
   const isDefinition = entry.kind === "definition"
   const complete = result?.status === "verified"
-  const exercises = deck.entries.filter((item) => item.kind !== "definition" && !item.worked)
+  const exercises = deck.entries.filter((item) => isExercise(item) && (!deck.book || deck.book.owners[item.id] === deck.book.id))
   const propositionCount = exercises.length
   const completedExercises = exercises.filter((item) => session.verified.includes(item.id)).length
   const themeLayout = useMemo(() => resolvedLayout(theme, themeOverrides[theme]), [theme, themeOverrides])
+
+  useEffect(() => {
+    if (!needsRuntime || runtimeStatus !== "unknown") return
+    let active = true
+    invoke<boolean>("mathlib_runtime_status").then((ready) => {
+      if (active) setRuntimeStatus(ready ? "ready" : "missing")
+    }).catch((problem: unknown) => {
+      if (active) {
+        setRuntimeError(errorMessage(problem))
+        setRuntimeStatus("missing")
+      }
+    })
+    return () => { active = false }
+  }, [needsRuntime, runtimeStatus])
+
+  const proofInputs = useMemo(() => {
+    const own = scopedDeck.book
+    if (!own) return session.proofs
+    const checked = new Set(session.verified)
+    return Object.fromEntries(Object.entries(session.proofs).filter(([id]) =>
+      own.owners[id] === own.id || (Object.hasOwn(own.owners, id) && checked.has(id))))
+  }, [scopedDeck, session.proofs, session.verified])
 
   useEffect(() => {
     const root = document.documentElement
@@ -179,6 +227,10 @@ function App() {
   }, [theme, themeLayout, guideHeight])
 
   useEffect(() => {
+    if (!canCheck) {
+      setChecking(false)
+      return
+    }
     const cached = inspectorCache.current.get(cacheKey)
     if (cached?.source === source && cached.result) return
     latestJob.current++
@@ -189,7 +241,17 @@ function App() {
       window.clearTimeout(scheduledCheck.current)
       latestJob.current++
     }
-  }, [deck, entry, source])
+  }, [deck, entry, source, canCheck])
+
+  useEffect(() => {
+    if (!deck.book) return
+    try {
+      const installed = composeBook(bookLibrary, deck.book.id)
+      if (installed.book?.revision !== deck.book.revision) switchDeck(installed, activeTab)
+    } catch (problem) {
+      setNotice(errorMessage(problem))
+    }
+  }, [bookLibrary])
 
   useEffect(() => {
     if (activeTab === "proof") editor.current?.measure()
@@ -211,11 +273,11 @@ function App() {
   }, [])
 
   useEffect(() => {
-    if ((!viewerOpen && !showInlineGoals) || isDefinition || checkedPrefix || !prefix.trim()) return
+    if (!canCheck || (!viewerOpen && !showInlineGoals) || isDefinition || checkedPrefix || !prefix.trim()) return
     let canceled = false
     // Include the active step only when the cursor has passed its terminator.
     const timer = window.setTimeout(() => {
-      void checkProof(deck, entry, prefix, session.proofs, false).then((checked) => {
+      void checkProof(scopedDeck, entry, prefix, proofInputs, false).then((checked) => {
         if (!canceled && checked.states.length) {
           const snapshot = { source: prefix, result: checked }
           setGoalTrace((trace) => trace && proofBeforeLine(trace.source, boundary) === prefix
@@ -228,7 +290,7 @@ function App() {
       canceled = true
       window.clearTimeout(timer)
     }
-  }, [deck, entry, viewerOpen, showInlineGoals, isDefinition, prefix, boundary, checkedPrefix])
+  }, [scopedDeck, entry, viewerOpen, showInlineGoals, isDefinition, prefix, boundary, checkedPrefix, canCheck])
 
   function openDoc(doc: ReferenceDoc) {
     setOpenDocs((current) => current.some((item) => item.id === doc.id)
@@ -255,8 +317,8 @@ function App() {
     if (binding) return bindingReference(deck.key, entry, binding, subgoals)
     const subgoal = subgoals.findLast((goal) => !goal.case && goal.label === name && goal.line <= line)
     if (subgoal) return bindingReference(deck.key, entry, { id: name, type: subgoal.target }, subgoals)
-    const declaration = deck.entries.find((item) => item.id === name || "prooflab_" + item.id === name)
-    if (declaration) return entryReference(deck, declaration, entry, session.verified)
+    const declaration = scopedDeck.entries.find((item) => item.id === name || "prooflab_" + item.id === name)
+    if (declaration) return entryReference(scopedDeck, declaration, scopedEntry, session.verified)
     return bracketed ? unknownReference(name) : undefined
   }
 
@@ -264,11 +326,12 @@ function App() {
     const prior = proofBeforeLine(source, line)
     const checked = [goalTrace, scopeTrace].find((trace) => trace && proofBeforeLine(trace.source, line) === prior)
     const snapshot = inspectProof(entry, source, subgoals, checked?.result ?? result, line)
-    return completeArguments(deck, entry, before, snapshot.goals[0]?.context,
+    return completeArguments(scopedDeck, entry, before, snapshot.goals[0]?.context,
       snapshot.goals.length ? snapshot.goals.map((goal) => goal.target) : [snapshot.selected?.target || entry.goal || ""])
   }
 
   function executeCheck(useModel: boolean) {
+    if (!canCheck) return
     window.clearTimeout(scheduledCheck.current)
     const job = ++latestJob.current
     setChecking(true)
@@ -277,7 +340,7 @@ function App() {
       await pending
       if (job !== latestJob.current) return
       try {
-        const checked = await checkProof(deck, entry, source, session.proofs, useModel)
+        const checked = await checkProof(scopedDeck, entry, source, proofInputs, useModel)
         if (job !== latestJob.current) return
         setResult(checked)
         if (checked.states.length) {
@@ -347,9 +410,14 @@ function App() {
   function edit(text: string) {
     if (text === source) return
     latestJob.current++
-    setChecking(true)
+    setChecking(canCheck)
     setResult(null)
     inspectorCache.current.delete(cacheKey)
+    if (deck.book) {
+      for (const key of inspectorCache.current.keys()) {
+        if (key.startsWith("book:") && !key.startsWith(`${deck.key}:`)) inspectorCache.current.delete(key)
+      }
+    }
     // Later propositions can depend on this draft. Preserve their cursor and tab while dropping checks.
     for (const later of deck.entries.slice(position + 1)) {
       const key = inspectorKey(deck, later)
@@ -371,28 +439,69 @@ function App() {
     setNavigatorPreview({ item, top: Math.min(bounds.top, window.innerHeight - 145), left: bounds.right + 8 })
   }
 
+  function switchDeck(opened: ReadingDeck, tab = "proof") {
+    const saved = getSession(opened)
+    const selected = initialEntry(opened, saved)
+    latestJob.current++
+    rememberInspector()
+    restoreInspector(opened, selected, saved)
+    setDeck(opened)
+    setActiveTab(tab)
+    setSession({ ...saved, active: selected.id })
+    setCollapsed([])
+    setNavigatorPreview(null)
+    setPalette(null)
+    setNotice("")
+    try {
+      localStorage.setItem("prooflab.deck", JSON.stringify({
+        source: opened.book ? "" : opened.source, filename: opened.filename, bookId: opened.book?.id,
+        bundled: opened.key === naturalNumbersDeck.key ? opened.key : undefined,
+      }))
+    }
+    catch { setNotice("The deck is open for this session. Local storage is full or unavailable.") }
+  }
+
   function importDeck(text: string, filename: string) {
     try {
       const opened = openDeckSource(text, filename)
-      const saved = getSession(opened)
-      const selected = opened.entries.find((item) => item.id === saved.active) ?? opened.entries[0]
-      latestJob.current++
-      rememberInspector()
-      restoreInspector(opened, selected, saved)
-      setDeck(opened)
-      setActiveTab("proof")
-      setSession({ ...saved, active: selected.id })
-      setCollapsed([])
-      setNotice("")
-      try {
-        localStorage.setItem("prooflab.deck", JSON.stringify({
-          source: opened.source, filename: opened.filename,
-          bundled: opened.key === naturalNumbersDeck.key ? opened.key : undefined,
-        }))
+      switchDeck(opened)
+      if (![starterDeck.key, naturalNumbersDeck.key].includes(opened.key)) {
+        setRecentImport(opened)
+        localStorage.setItem("prooflab.recent-import", JSON.stringify({ source: opened.source, filename: opened.filename }))
       }
-      catch { setNotice("The deck is open for this session. Local storage is full or unavailable.") }
     } catch (problem) {
-      setNotice(problem instanceof Error ? problem.message : String(problem))
+      setNotice(errorMessage(problem))
+    }
+  }
+
+  function openBook(id: string) {
+    try { switchDeck(composeBook(bookLibrary, id)) }
+    catch (problem) { setNotice(errorMessage(problem)) }
+  }
+
+  function openMarketplace() {
+    rememberInspectorScroll()
+    setPalette(null)
+    setNavigatorPreview(null)
+    setActiveTab("marketplace")
+  }
+
+  function switchBook(value: string) {
+    if (value.startsWith("book:")) openBook(value.slice(5))
+    else if (value === starterDeck.key) loadBundledDeck(starterDeck)
+    else if (value === naturalNumbersDeck.key) loadBundledDeck(naturalNumbersDeck)
+    else if (recentImport?.key === value) switchDeck(recentImport)
+  }
+
+  async function installRuntime() {
+    setRuntimeStatus("installing")
+    setRuntimeError("")
+    try {
+      await invoke("install_mathlib_runtime")
+      setRuntimeStatus("ready")
+    } catch (problem) {
+      setRuntimeError(errorMessage(problem))
+      setRuntimeStatus("missing")
     }
   }
 
@@ -425,8 +534,11 @@ function App() {
 
   function loadBundledDeck(bundledDeck: Deck) {
     setPalette(null)
-    if (deck.key !== bundledDeck.key) importDeck(bundledDeck.source, bundledDeck.filename)
-    else setNotice("")
+    if (deck.key !== bundledDeck.key) switchDeck(bundledDeck)
+    else {
+      setActiveTab("proof")
+      setNotice("")
+    }
   }
 
   function reveal(line: number) {
@@ -467,48 +579,56 @@ function App() {
         if (key === "k") setPalette((current) => current === "commands" ? null : "commands")
         if (key === "p") setPalette((current) => current === "symbols" ? null : "symbols")
         if (key === "o") void openDeck()
-        if (key === "enter" && !palette) executeCheck(true)
+        if (key === "enter" && !palette && !marketplaceOpen) executeCheck(true)
       }
     }
     window.addEventListener("keydown", handle, true)
     return () => window.removeEventListener("keydown", handle, true)
   })
 
-  const groups: { name: string; entries: Entry[] }[] = []
+  const groups: { name: string; owner?: string; entries: Entry[] }[] = []
   for (const item of deck.entries) {
-    if (groups.at(-1)?.name === item.section) groups.at(-1)?.entries.push(item)
-    else groups.push({ name: item.section, entries: [item] })
+    const origin = deck.book?.owners[item.id]
+    if (groups.at(-1)?.name === item.section && groups.at(-1)?.owner === origin) groups.at(-1)?.entries.push(item)
+    else groups.push({ name: item.section, owner: origin, entries: [item] })
   }
 
   const references = [...entry.variables ?? [], ...entry.hypotheses ?? []].map((binder) => binder.id)
-    .concat(deck.entries.slice(0, position).map((item) => item.id))
+    .concat(scopedDeck.entries.slice(0, scopedPosition).filter((item) => !scopedDeck.book
+      || scopedDeck.book.owners[item.id] === scopedDeck.book.id || item.kind === "definition"
+      || item.library || item.worked || session.verified.includes(item.id)).map((item) => item.id))
 
   return <div className={`app-shell ${native && mac ? "native-mac" : ""}`}>
     <input type="file" className="sr-only" tabIndex={-1} ref={fileInput} accept=".toml" onChange={(event) => void browserFile(event)} />
     <header className="titlebar" data-tauri-drag-region>
       <Button ref={commandLauncher} className="command-launch" aria-label="Search commands…" variant="outline" onClick={() => setPalette("commands")}><Search size={15} /><span>Search commands…</span><kbd>{mod} K</kbd></Button>
       <div className="title-actions">
+        <BookSwitcher deck={deck} library={bookLibrary} recentImport={recentImport} onSelect={switchBook}
+          onImport={() => void openDeck()} onMarketplace={openMarketplace} />
         <Button className="top-open" aria-label="Open deck" onClick={() => void openDeck()} title={`Open deck (${mod} O)`}><FolderOpen size={16} /><span>Open deck</span></Button>
-        <Button variant="default" className="check-button" title={`Check with Lean (${mod} Enter)`} onClick={() => executeCheck(true)}>
+        <Button variant="default" className="check-button" aria-label={isDefinition ? "Check definition" : "Check proof"}
+          disabled={!canCheck || marketplaceOpen} title={`Check with Lean (${mod} Enter)`} onClick={() => executeCheck(true)}>
           {checking ? <span className="check-spinner" /> : <Play size={14} fill="currentColor" />} <span>{isDefinition ? "Check definition" : "Check proof"}</span>
         </Button>
       </div>
     </header>
 
-    <div className={`workspace ${navigatorOpen ? "with-navigator" : ""} ${viewerOpen ? "with-viewer" : ""}`}>
+    <div className={`workspace ${navigatorOpen && !marketplaceOpen ? "with-navigator" : ""} ${viewerOpen && !marketplaceOpen ? "with-viewer" : ""}`}>
       <nav className="activity" aria-label="Workspace tools">
-        <Button aria-label="Toggle symbol navigator" title="Symbol navigator" aria-pressed={navigatorOpen} className={navigatorOpen ? "active" : ""} onClick={toggleNavigator}><ListTree size={21} /></Button>
-        <Button aria-label="Find a symbol" title="Find a symbol" onClick={() => setPalette("symbols")}><Search size={20} /></Button>
-        <Button aria-label="Toggle proof viewer" title="Proof inspector" aria-pressed={viewerOpen} onClick={() => {
+        <Button disabled={marketplaceOpen} aria-label="Toggle symbol navigator" title="Symbol navigator" aria-pressed={!marketplaceOpen && navigatorOpen} className={!marketplaceOpen && navigatorOpen ? "active" : ""} onClick={toggleNavigator}><ListTree size={21} /></Button>
+        <Button disabled={marketplaceOpen} aria-label="Find a symbol" title="Find a symbol" onClick={() => setPalette("symbols")}><Search size={20} /></Button>
+        <Button disabled={marketplaceOpen} aria-label="Toggle proof viewer" title="Proof inspector" aria-pressed={!marketplaceOpen && viewerOpen} onClick={() => {
           if (viewerOpen) { rememberInspectorScroll(); setViewerOpen(false) }
           else showProofViewer()
         }}><Layers3 size={20} /></Button>
+        <Button aria-label="Open marketplace" title="Marketplace" aria-pressed={marketplaceOpen} className={marketplaceOpen ? "active" : ""}
+          onClick={openMarketplace}><Store size={20} /></Button>
         <div className="activity-spacer" />
         <Button aria-label="ProofScript reference" title="ProofScript reference" onClick={() => setPalette("docs")}><CircleHelp size={20} /></Button>
         <Button aria-label="Settings" title="Settings" onClick={(event) => openSettings(event.currentTarget)}><Settings2 size={20} /></Button>
       </nav>
 
-      {navigatorOpen && <aside className="navigator" aria-label="Symbol navigator">
+      {navigatorOpen && !marketplaceOpen && <aside className="navigator" aria-label="Symbol navigator">
         <div className="panel-heading"><span>Navigator</span><Button className="icon-button" title="Find a symbol" aria-label="Search symbols" onClick={() => setPalette("symbols")}><Search size={15} /></Button></div>
         <div className="deck-heading"><div className="deck-icon"><BookOpen size={17} /></div><div><strong>{deck.title}</strong><code>{deck.filename}</code></div></div>
         <div className="symbol-list" ref={navigatorList} onScroll={() => setNavigatorPreview(null)}>
@@ -516,13 +636,16 @@ function App() {
             const groupKey = `${index}:${group.name}`
             const expanded = !collapsed.includes(groupKey)
             return <div className="symbol-group" key={groupKey}>
+              {group.owner && groups[index - 1]?.owner !== group.owner && <div className="book-origin">
+                {group.owner === deck.book?.id ? "Current book" : deck.book?.books[group.owner]?.title}
+              </div>}
               <button className="group-toggle" onClick={() => setCollapsed((current) => expanded ? [...current, groupKey] : current.filter((key) => key !== groupKey))} aria-expanded={expanded}>
                 <ChevronRight size={13} className={expanded ? "group-expanded" : ""} /><span>{group.name}</span><small>{group.entries.length}</small>
               </button>
               {expanded && group.entries.map((item) => {
                 const definition = item.kind === "definition"
                 const active = item.id === entry.id
-                const Icon = definition ? Braces : item.worked ? BookOpen : Target
+                const Icon = definition ? Braces : item.worked || item.library ? BookOpen : Target
                 return <button className={`symbol-row ${active ? "selected" : ""}`} key={item.id} aria-current={active ? "page" : undefined}
                   aria-describedby={navigatorPreview?.item.id === item.id ? "navigator-preview" : undefined}
                   onPointerEnter={(event) => { if (event.pointerType !== "touch") previewSymbol(item, event.currentTarget) }}
@@ -539,11 +662,11 @@ function App() {
           })}
         </div>
         <div className="deck-progress">
-          <div><span>Deck progress</span><code>{completedExercises} / {propositionCount}</code></div>
+          <div><span>{deck.book ? "Book progress" : "Deck progress"}</span><code>{completedExercises} / {propositionCount}</code></div>
           <progress max={Math.max(propositionCount, 1)} value={completedExercises} aria-label="Verified propositions" />
         </div>
       </aside>}
-      {navigatorOpen && !palette && !settingsOpen && navigatorPreview && <div id="navigator-preview" role="tooltip" className="navigator-tooltip"
+      {navigatorOpen && !marketplaceOpen && !palette && !settingsOpen && navigatorPreview && <div id="navigator-preview" role="tooltip" className="navigator-tooltip"
         style={{ top: navigatorPreview.top, left: navigatorPreview.left, maxWidth: window.innerWidth - navigatorPreview.left - 10 }}>
         <code>[{navigatorPreview.item.id}]</code>
         <MathFormula text={navigatorPreview.item.statement} latex={navigatorPreview.item.latex} notation={notation}
@@ -551,19 +674,29 @@ function App() {
       </div>}
 
       <main className="main-pane">
-        <Tabs value={activeTab} onValueChange={setActiveTab} className="workbench-tabs" activationMode="manual">
+        <Tabs value={activeTab} onValueChange={(tab) => tab === "marketplace" ? openMarketplace() : setActiveTab(tab)} className="workbench-tabs" activationMode="manual">
           <WorkbenchTabs {...{ entry, complete, previous, next, viewerOpen, select, activeTab, closeDoc }}
             tabs={openDocs} showViewer={showProofViewer} />
           {!!notice && <div className="notice" role="alert"><CircleAlert size={16} /><span>{notice}</span><Button className="icon-button" aria-label="Dismiss notification" onClick={() => setNotice("")}><X size={14} /></Button></div>}
+          <TabsContent value="marketplace" className="documentation-page">
+            <BookMarketplace library={bookLibrary} onLibraryChange={setBookLibrary} onOpen={openBook} />
+          </TabsContent>
           <DocumentationPages tabs={openDocs} activeTab={activeTab} select={select}
-            resolveEntry={(doc) => doc.deckKey === deck.key ? deck.entries.find((item) => item.id === doc.entryId) : undefined}>
+            resolveEntry={(doc) => doc.deckKey === deck.key || (doc.deckKey?.startsWith("book:") && Object.hasOwn(deck.book?.books ?? {}, doc.deckKey.slice(5)))
+              ? deck.entries.find((item) => item.id === doc.entryId) : undefined}>
+            {needsRuntime && !canCheck && <section className="book-runtime" aria-label="Mathlib runtime">
+              <span role="status">{runtimeError || (runtimeStatus === "installing" ? "Installing the pinned Mathlib runtime. This may take several minutes."
+                : runtimeStatus === "unknown" ? "Checking the Mathlib runtime…" : "This book uses Mathlib. Download the compatible runtime to check its proofs.")}</span>
+              {runtimeStatus === "missing" && <Button variant="outline" onClick={() => void installRuntime()}>Install Mathlib</Button>}
+            </section>}
             <section className="goal-stack" aria-label="Proposition and active subgoals">
               <div className="proposition">
-                <div className="breadcrumb"><span>{deck.title}</span>{entry.section !== deck.title && <><ChevronRight size={13} /><span>{entry.section}</span></>}<ChevronRight size={13} /><span>{isDefinition ? "Definition" : entry.kind === "proposition" ? "Proposition" : "Theorem"}</span></div>
+                <div className="breadcrumb"><span>{owner ? deck.book?.books[owner]?.title : deck.title}</span>{entry.section !== deck.title && <><ChevronRight size={13} /><span>{entry.section}</span></>}<ChevronRight size={13} /><span>{isDefinition ? "Definition" : entry.kind === "proposition" ? "Proposition" : "Theorem"}</span></div>
                 <div className="proposition-heading">
                   <h1>{entry.title}</h1>
                   <div className="proposition-status">
                     {entry.worked && <span className="worked-example"><BookOpen size={13} /> Worked example</span>}
+                    {entry.library && <span className="worked-example"><BookOpen size={13} /> Library rule</span>}
                     <span className={complete ? "proof-complete" : "sr-only"} role="status">
                       {complete && <><CircleCheck size={15} /> Proof complete</>}
                     </span>
@@ -603,7 +736,7 @@ function App() {
         </Tabs>
       </main>
 
-      {viewerOpen && <ProofView deck={deck} verified={session.verified} openDoc={openDoc} entry={entry}
+      {viewerOpen && !marketplaceOpen && <ProofView deck={scopedDeck} verified={session.verified} openDoc={openDoc} entry={scopedEntry}
         inspection={inspection} result={result} lean={result?.lean || goalTrace?.result.lean || ""}
         wrapTargets={wrapTargets} notation={notation}
         step={showStepTrace ? goalTrace?.result.steps?.findLast((step) => step.line <= inspectedLine) : undefined}
@@ -615,12 +748,14 @@ function App() {
 
     <footer className="statusbar">
       <div><Button className="icon-button" title="Toggle navigator" aria-label="Toggle navigator" onClick={toggleNavigator}><PanelLeft size={13} /></Button>
-        <span className="footer-project"><BookOpen size={12} /> {deck.filename}</span>
-        <button className="footer-problems" aria-label="Toggle problems" onClick={() => setProblemsOpen(!problemsOpen)}><CircleAlert size={13} /> {diagnostics.length}</button>
+        <span className="footer-project"><BookOpen size={12} /> {deck.book ? deck.title : deck.filename}</span>
+        {!marketplaceOpen && <button className="footer-problems" aria-label="Toggle problems" onClick={() => setProblemsOpen(!problemsOpen)}><CircleAlert size={13} /> {diagnostics.length}</button>}
       </div>
       <div>{saveError && <span role="status">Draft could not be saved locally</span>}
-        {!isDefinition && <code>Ln {cursor.line}, Col {cursor.column}</code>}<span className="footer-language">{isDefinition ? "Lean 4" : "ProofScript"}</span>
-        <span className="lean-status"><span className={`status-dot ${result?.status === "unavailable" ? "error" : checking ? "busy" : "done"}`} /> Lean 4</span>
+        {!marketplaceOpen && <>
+          {!isDefinition && <code>Ln {cursor.line}, Col {cursor.column}</code>}<span className="footer-language">{isDefinition ? "Lean 4" : "ProofScript"}</span>
+          <span className="lean-status"><span className={`status-dot ${!canCheck ? "open" : result?.status === "unavailable" ? "error" : checking ? "busy" : "done"}`} /> Lean 4</span>
+        </>}
         <Button className="icon-button" title="Change theme" aria-label="Change theme" onClick={() => setPalette("themes")}>{theme === "Paper" ? <Sun size={13} /> : <Moon size={13} />}</Button>
       </div>
     </footer>
@@ -647,7 +782,8 @@ function App() {
       } : undefined}>
       {palette === "commands" && <CommandGroup heading="Workspace">
         <CommandItem onSelect={() => void openDeck()}><FolderOpen size={16} /> Open a TOML deck <kbd>{mod} O</kbd></CommandItem>
-        <CommandItem onSelect={() => { setPalette(null); executeCheck(true) }}><Play size={16} /> Check proof <kbd>{mod} ↵</kbd></CommandItem>
+        <CommandItem onSelect={openMarketplace}><Store size={16} /> Browse book marketplace</CommandItem>
+        <CommandItem disabled={!canCheck || marketplaceOpen} onSelect={() => { setPalette(null); executeCheck(true) }}><Play size={16} /> Check proof <kbd>{mod} ↵</kbd></CommandItem>
         <CommandItem onSelect={() => setPalette("symbols")}><Search size={16} /> Go to symbol <kbd>{mod} P</kbd></CommandItem>
         <CommandItem onSelect={() => setPalette("themes")}><Moon size={16} /> Change color theme</CommandItem>
         <CommandItem keywords={["preferences", "proof guide", "wrap", "inspector"]} onSelect={() => openSettings(commandLauncher.current)}><Settings2 size={16} /> Open settings</CommandItem>

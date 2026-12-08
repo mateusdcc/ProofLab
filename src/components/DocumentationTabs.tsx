@@ -1,5 +1,5 @@
 import { useEffect, useRef, type ReactNode } from "react"
-import { ArrowLeft, ArrowRight, BookOpen, Check, FileCode2, PanelRight, X } from "lucide-react"
+import { ArrowLeft, ArrowRight, BookOpen, Check, FileCode2, PanelRight, Store, X } from "lucide-react"
 import type { Entry } from "../deck"
 import type { ReferenceDoc } from "../proofReference"
 import { Button, TabsContent, TabsList, TabsTrigger } from "./ui/workspace"
@@ -27,6 +27,7 @@ export function WorkbenchTabs({ entry, complete, previous, next, viewerOpen, sho
         <FileCode2 size={15} /><span>{entry.id.replaceAll("_", "-")}{entry.kind === "definition" ? "" : ".proof"}</span>
         {complete && <Check size={13} className="done-text" />}
       </TabsTrigger>
+      <TabsTrigger className="entry-tab marketplace-tab" value="marketplace"><Store size={15} /><span>Marketplace</span></TabsTrigger>
       {tabs.map((doc) => <div className="documentation-tab" key={doc.id}>
         <TabsTrigger className="entry-tab" value={doc.id} title={doc.title}>
           <BookOpen size={14} /><span>{doc.title}</span>
@@ -35,11 +36,11 @@ export function WorkbenchTabs({ entry, complete, previous, next, viewerOpen, sho
           onClick={() => closeDoc(doc.id)}><X size={13} /></Button>
       </div>)}
     </TabsList>
-    <div className="entry-tools">
+    {activeTab !== "marketplace" && <div className="entry-tools">
       <Button className="icon-button" title="Previous entry" aria-label="Previous entry" disabled={!previous} onClick={() => previous && select(previous)}><ArrowLeft size={15} /></Button>
       <Button className="icon-button" title="Next proposition" aria-label="Next proposition" disabled={!next} onClick={() => next && select(next)}><ArrowRight size={15} /></Button>
       {!viewerOpen && <Button className="show-viewer" title="Show inspector" aria-label="Show proof viewer" onClick={showViewer}><PanelRight size={15} /> Inspector</Button>}
-    </div>
+    </div>}
   </div>
 }
 

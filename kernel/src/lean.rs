@@ -90,16 +90,22 @@ struct Position {
 
 #[derive(Deserialize)]
 pub(crate) struct Message {
-    data: String,
+    pub(crate) data: String,
     pos: Option<Position>,
     severity: String,
     #[serde(default)]
     kind: String,
 }
 
+#[derive(Deserialize)]
+struct TracedGoal {
+    text: String,
+    shape: String,
+}
+
 #[derive(Default)]
 struct StepDetails {
-    after: Option<Vec<String>>,
+    after: Option<Vec<TracedGoal>>,
     reductions: Vec<Reduction>,
     rewrites: Vec<String>,
 }
@@ -243,7 +249,7 @@ fn inspect_output(
         if message.severity == "information" && origin.and_then(|row| row.source).is_some() {
             match phase {
                 Some("scope_end") => {
-                    if let Ok(goals) = serde_json::from_str::<Vec<String>>(&message.data) {
+                    if let Ok(goals) = serde_json::from_str::<Vec<TracedGoal>>(&message.data) {
                         scopes.insert(line, goals.is_empty());
                     }
                     continue;
@@ -398,7 +404,8 @@ fn inspect_output(
                 line: state.line,
                 tactic: tactic.join("\n"),
                 before: state.text.clone(),
-                after,
+                goal_shapes: after.iter().map(|goal| goal.shape.clone()).collect(),
+                after: after.into_iter().map(|goal| goal.text).collect(),
                 reductions: step.reductions,
                 rewrites: step.rewrites,
             });

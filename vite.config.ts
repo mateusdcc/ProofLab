@@ -5,13 +5,13 @@ import { fileURLToPath } from "node:url"
 import { defineConfig, type Plugin } from "vite"
 import react from "@vitejs/plugin-react"
 
-function createChecker(executable: string) {
+function createChecker(executable: string, mode = "--serve") {
   let child: ReturnType<typeof spawn> | undefined
   const pending: ServerResponse[] = []
 
   function submit(request: Buffer, response: ServerResponse) {
     if (!child) {
-      const process = spawn(executable, ["--serve"], { stdio: ["pipe", "pipe", "ignore"] })
+      const process = spawn(executable, [mode], { stdio: ["pipe", "pipe", "ignore"] })
       child = process
       const fail = () => {
         if (child !== process) return
@@ -25,7 +25,7 @@ function createChecker(executable: string) {
         if (child !== process) return
         const waiting = pending.shift()
         if (!waiting || waiting.destroyed) return
-        if (line === "null") waiting.writeHead(400).end("Invalid proof request.")
+        if (mode === "--serve" && line === "null") waiting.writeHead(400).end("Invalid proof request.")
         else waiting.writeHead(200, { "Content-Type": "application/json" }).end(line)
       })
       process.stdin.on("error", fail)
@@ -46,9 +46,10 @@ function localKernel(): Plugin {
     configureServer(server) {
       const goals = createChecker(executable)
       const full = createChecker(executable)
-      server.httpServer?.once("close", () => { goals.close(); full.close() })
+      const argumentsServer = createChecker(executable, "--serve-arguments")
+      server.httpServer?.once("close", () => { goals.close(); full.close(); argumentsServer.close() })
       server.middlewares.use("/api", (request, response, next) => {
-        const args = request.url === "/inline" ? ["--inline"] : request.url === "/arguments" ? ["--arguments"] : []
+        const route = request.url
         if (request.url !== "/check" && request.url !== "/inline" && request.url !== "/arguments") return next()
         const local = /^127\.0\.0\.1:\d+$/.test(request.headers.host ?? "")
         if (!local || request.method !== "POST" || request.headers["content-type"] !== "application/json"
@@ -68,17 +69,17 @@ function localKernel(): Plugin {
             return
           }
           const body = Buffer.concat(parts)
-          if (!args.length) {
+          if (route !== "/inline") {
             try {
               const request = JSON.parse(body.toString("utf8"))
-              const checker = request.live_goals ? goals : full
+              const checker = route === "/arguments" ? argumentsServer : request.live_goals ? goals : full
               checker.submit(Buffer.from(JSON.stringify(request)), response)
             } catch {
               response.writeHead(400).end("Invalid proof request.")
             }
             return
           }
-          const child = spawn(executable, args, { stdio: ["pipe", "pipe", "ignore"] })
+          const child = spawn(executable, ["--inline"], { stdio: ["pipe", "pipe", "ignore"] })
           const output: Buffer[] = []
           child.stdout.on("data", (part: Buffer) => output.push(part))
           child.stdin.on("error", () => {})

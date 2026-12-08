@@ -1,8 +1,11 @@
 mod completion;
+mod contextual;
+mod declarations;
 mod inline;
 mod language;
 mod lean;
 mod model;
+mod rules;
 mod runtime;
 mod warm;
 
@@ -10,6 +13,7 @@ use serde::{Deserialize, Serialize};
 use std::collections::{HashMap, HashSet};
 
 pub use completion::{ArgumentCompletion, ArgumentRequest, argument_completion};
+pub use declarations::Declaration;
 pub use inline::{InlineRequest, inline_completion};
 pub use language::lint;
 pub use runtime::{install_mathlib_runtime, mathlib_runtime_ready};
@@ -148,6 +152,7 @@ struct StepTrace {
     tactic: String,
     before: String,
     after: Vec<String>,
+    goal_shapes: Vec<String>,
     reductions: Vec<Reduction>,
     rewrites: Vec<String>,
 }

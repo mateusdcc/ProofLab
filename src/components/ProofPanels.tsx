@@ -3,7 +3,7 @@ import { useLayoutEffect, useState, type RefObject } from "react"
 import { MathFormula } from "./MathFormula"
 import { Button, Tabs, TabsContent, TabsList, TabsTrigger } from "./ui/workspace"
 import type { Binder, CheckResult, Deck, Diagnostic, Entry, StepTrace, Subgoal } from "../deck"
-import type { inspectProof } from "../proofState"
+import type { inspectProof, openCases } from "../proofState"
 import { bindingReference } from "../proofSymbols"
 import type { ReferenceDoc } from "../proofReference"
 import { InspectorCatalog } from "./InspectorCatalog"
@@ -23,6 +23,7 @@ type ProofViewProps = {
   scrollTop: number
   onTabChange: (tab: string) => void
   subgoals: Subgoal[]
+  availableCases: ReturnType<typeof openCases>
   verified: readonly string[]
   checking: boolean
   reveal: (line: number) => void
@@ -64,7 +65,7 @@ function StepTracePanel({ step }: { step: StepTrace }) {
   </details>
 }
 
-export function ProofView({ deck, entry, inspection, result, lean, wrapTargets, notation, step, tab, pane, scrollTop, onTabChange, subgoals, verified, checking, reveal, openDoc, close }: ProofViewProps) {
+export function ProofView({ deck, entry, inspection, result, lean, wrapTargets, notation, step, tab, pane, scrollTop, onTabChange, subgoals, availableCases, verified, checking, reveal, openDoc, close }: ProofViewProps) {
   const [copied, setCopied] = useState(false)
   useLayoutEffect(() => {
     const frame = window.requestAnimationFrame(() => {
@@ -135,7 +136,14 @@ export function ProofView({ deck, entry, inspection, result, lean, wrapTargets, 
             <summary><ChevronRight size={14} /> Local context <small>{context.length}</small></summary>
             <ContextList context={context} notation={notation} open={openBinding} />
           </details>
-          {goals.length > 1 && <details className="inspector-disclosure">
+          {availableCases.some((branch) => !branch.line) && <details className="inspector-disclosure" open>
+            <summary><ChevronRight size={14} /> Open cases <small>{availableCases.filter((branch) => !branch.line).length}</small></summary>
+            <div className="inspector-other-goals">{availableCases.filter((branch) => !branch.line).map((branch) => <section key={branch.syntax}>
+              <h3><code>{branch.syntax}</code></h3>
+              <MathFormula text={"⊢ " + branch.target} notation={notation} wrap={wrapTargets} />
+            </section>)}</div>
+          </details>}
+          {goals.length > 1 && !availableCases.length && <details className="inspector-disclosure">
             <summary><ChevronRight size={14} /> Other goals <small>{goals.length - 1}</small></summary>
             <div className="inspector-other-goals">{goals.slice(1).map((goal, index) => <section key={index}>
               <h3>{goal.name || "Goal " + (index + 2)}</h3>

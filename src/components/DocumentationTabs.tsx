@@ -2,8 +2,20 @@ import { useEffect, useRef, type ReactNode } from "react"
 import { ArrowLeft, ArrowRight, BookOpen, Check, FileCode2, PanelRight, Store, X } from "lucide-react"
 import type { Entry } from "../deck"
 import type { ReferenceDoc } from "../proofReference"
-import { Button, TabsContent, TabsList, TabsTrigger } from "./ui/workspace"
+import { Button, Tabs, TabsContent, TabsList, TabsTrigger } from "./ui/workspace"
 import { ReferenceArticle } from "./ReferenceDoc"
+
+export function Workbench({ activeTab, onTabChange, children }: {
+  activeTab: string
+  onTabChange: (tab: string) => void
+  children: ReactNode
+}) {
+  return <main className="main-pane">
+    <Tabs value={activeTab} onValueChange={onTabChange} className="workbench-tabs" activationMode="manual">
+      {children}
+    </Tabs>
+  </main>
+}
 
 export function WorkbenchTabs({ entry, complete, previous, next, viewerOpen, showViewer, select, tabs, activeTab, closeDoc }: {
   entry: Entry

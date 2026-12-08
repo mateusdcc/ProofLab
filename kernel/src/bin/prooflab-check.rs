@@ -12,6 +12,16 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             let request = serde_json::from_reader(input)?;
             serde_json::to_writer(output, &prooflab_kernel::inline_completion(request))?;
         }
+        Some("--serve-arguments") => {
+            for line in input.lines() {
+                let result = serde_json::from_str(&line?)
+                    .ok()
+                    .and_then(|request| prooflab_kernel::argument_completion(&request));
+                serde_json::to_writer(&mut output, &result)?;
+                output.write_all(b"\n")?;
+                output.flush()?;
+            }
+        }
         Some("--serve") => {
             for line in input.lines() {
                 let line = line?;

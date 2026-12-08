@@ -17,6 +17,8 @@ const MAX_REPLY: u64 = 8_000_000;
 pub(crate) enum Lane {
     Goals,
     Full,
+    Assist,
+    Declarations,
 }
 
 enum Slot {
@@ -25,9 +27,19 @@ enum Slot {
     Unsupported,
 }
 
-static WORKERS: [[Mutex<Slot>; 2]; 2] = [
-    [Mutex::new(Slot::Empty), Mutex::new(Slot::Empty)],
-    [Mutex::new(Slot::Empty), Mutex::new(Slot::Empty)],
+static WORKERS: [[Mutex<Slot>; 4]; 2] = [
+    [
+        Mutex::new(Slot::Empty),
+        Mutex::new(Slot::Empty),
+        Mutex::new(Slot::Empty),
+        Mutex::new(Slot::Empty),
+    ],
+    [
+        Mutex::new(Slot::Empty),
+        Mutex::new(Slot::Empty),
+        Mutex::new(Slot::Empty),
+        Mutex::new(Slot::Empty),
+    ],
 ];
 
 pub(crate) fn check(
@@ -39,6 +51,8 @@ pub(crate) fn check(
     let lane = match lane {
         Lane::Goals => 0,
         Lane::Full => 1,
+        Lane::Assist => 2,
+        Lane::Declarations => 3,
     };
     let mut slot = WORKERS[usize::from(mathlib)][lane].lock().ok()?;
     let starting = matches!(*slot, Slot::Empty);

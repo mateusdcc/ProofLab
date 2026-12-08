@@ -36,6 +36,7 @@ export type StepTrace = {
   tactic: string
   before: string
   after: string[]
+  goal_shapes?: string[]
   reductions: { rule: string; expression: string }[]
   rewrites: string[]
 }
@@ -140,11 +141,20 @@ export function checkProof(deck: Deck, entry: Entry, proof: string, proofs: Proo
   return kernelRequest<CheckResult>("check_proof", "check", { deck: deck.source, active: entry.id, proof, proofs, use_model: useModel, live_goals: liveGoals })
 }
 
-export type ArgumentSuggestions = { from: number; items: { label: string; insert: string; detail: string }[] }
+export type LeanDeclaration = {
+  name: string
+  signature: string
+  summary: string | null
+  parameters: { name: string; type: string; role: string }[]
+  result: string
+}
+export type ArgumentSuggestions = { from: number; items: { label: string; insert: string; detail: string; declaration?: LeanDeclaration }[] }
 
-export function completeArguments(deck: Deck, entry: Entry, before: string, context: Binder[] | undefined, targets: string[]) {
+export function completeArguments(deck: Deck, entry: Entry, request: {
+  before: string; proof?: string; proofs?: Proofs; lookup?: boolean; context?: Binder[]; targets?: string[]; case_names?: string[]; goal_shape?: string
+}) {
   return kernelRequest<ArgumentSuggestions | null>("complete_arguments", "arguments", {
-    deck: deck.source, active: entry.id, before, context, targets,
+    deck: deck.source, active: entry.id, ...request,
   })
 }
 

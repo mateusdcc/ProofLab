@@ -1,14 +1,14 @@
 import { activateHover, hoverTooltip, keymap } from "@codemirror/view"
 import { referenceTokenAt, type ReferenceDoc } from "../proofReference"
 
-type ResolveReference = (name: string, line: number) => ReferenceDoc | undefined
+type ResolveReference = (name: string, line: number) => Promise<ReferenceDoc | undefined>
 
 export function referenceHover(resolve: ResolveReference, open: (doc: ReferenceDoc) => void) {
-  const tooltip = hoverTooltip((view, position, side) => {
+  const tooltip = hoverTooltip(async (view, position, side) => {
     const line = view.state.doc.lineAt(position)
     const token = referenceTokenAt(line.text, position - line.from, side)
     if (!token) return null
-    const doc = token.topic ?? resolve(token.text, line.number)
+    const doc = token.topic ?? await resolve(token.text, line.number)
     if (!doc) return null
     return {
       pos: line.from + token.start,
@@ -33,6 +33,11 @@ export function referenceHover(resolve: ResolveReference, open: (doc: ReferenceD
           const signature = document.createElement("pre")
           signature.textContent = doc.signature
           dom.append(signature)
+        }
+        if (doc.transitions?.length) {
+          const pattern = document.createElement("pre")
+          pattern.textContent = doc.transitions[0]
+          dom.append(pattern)
         }
         if (doc.examples[0]) {
           const example = document.createElement("pre")

@@ -1,3 +1,7 @@
+import { stepDetails } from "./proofRuleDetails"
+import ruleSpecs from "../kernel/src/rules.json"
+import type { LeanDeclaration } from "./deck"
+
 export type Example = { code: string; label: string }
 
 export type ReferenceDoc = {
@@ -15,6 +19,7 @@ export type ReferenceDoc = {
   parameters?: readonly { name: string; type: string; role: string; description?: string }[]
   result?: { label: string; type: string }
   definition?: string
+  transitions?: readonly string[]
 }
 
 type TopicGroup = "Steps" | "Clauses" | "Methods" | "Notation" | "Types"
@@ -25,7 +30,14 @@ const topicKinds: Record<TopicGroup, string> = {
 }
 
 function topic(group: TopicGroup, title: string, summary: string, syntax: string, example: string, label: string, tokens = [title], notes?: string[]): Topic {
-  return { id: "reference/" + encodeURIComponent(title), title, group, kind: topicKinds[group], summary, syntax, tokens, examples: [{ code: example, label }], notes }
+  const rule = Object.hasOwn(ruleSpecs, title) ? ruleSpecs[title as keyof typeof ruleSpecs] : undefined
+  const detail = Object.hasOwn(stepDetails, title) ? stepDetails[title] : undefined
+  const examples = [{ code: example, label }]
+  const extra = rule?.example ?? detail?.example
+  if (extra) examples.push(extra)
+  return { id: "reference/" + encodeURIComponent(title), title, group, kind: topicKinds[group], summary, syntax, tokens,
+    examples, transitions: rule?.patterns ?? detail?.patterns, notes }
+
 }
 
 export const referenceTopics = [
@@ -37,7 +49,7 @@ export const referenceTopics = [
   topic("Steps", "Use Lean", "Close a goal with a public theorem from the selected Lean runtime. Lean checks the exact conclusion and its axioms.", "Use Lean qualifiedName [with (argument), …].", "Use Lean Finset.sum_add_distrib.", "Use the distributivity of finite sums from Mathlib, for example when declaring a reusable library rule."),
   topic("Steps", "Exact", "Close the goal with the exact fact you cite. This is an alias for Use.", "Exact [reference].", "Exact [S1].", "Use a completed subgoal whose statement matches the current goal."),
   topic("Steps", "Apply", "Use a fact or theorem whose conclusion matches the current goal. Its premises become new goals.", "Apply [reference] [with (argument), …].", "Apply [H1].\nUse [H2].", "With H1 : P → Q and H2 : P, prove Q by applying the implication."),
-  topic("Steps", "Rewrite", "Replace an occurrence of one side of an equality with the other.", "Rewrite [equality] [backwards] [with (argument), …] [in [fact]].", "Rewrite [H1] backwards.\nRewrite [plus_succ_right] with (a), (k) in [H2].", "Reverse one equality, then specialize a recursive addition rule and rewrite the local fact H2.", ["Rewrite", "backwards", "with", "in"], ["Without a location the rewrite acts on the goal. Parenthesize each explicit argument to the rule."]),
+  topic("Steps", "Rewrite", "Replace an occurrence of one side of an equality with the other.", "Rewrite [equality] [backwards] [with (argument), …] [in [fact]].", "Rewrite [H1] backwards.\nRewrite [plus_succ_right] with (a), (k) in [H2].", "Reverse one equality, then specialize a recursive addition rule and rewrite the local fact H2.", ["Rewrite"], ["Without a location the rewrite acts on the goal. Parenthesize each explicit argument to the rule."]),
   topic("Steps", "Chain", "Join two equalities whose middle expression matches to close an equality goal.", "Chain [first] with [second].", "Chain [hAB] with [hBC].", "With a = b and b = c, close the goal a = c."),
   topic("Steps", "Change goal to", "Restate the current goal using an expression Lean can reduce to the same proposition.", "Change goal to expression.", "Change goal to Nat.succ (n + 0) = Nat.succ n.\nBy reflexivity.", "For the goal (n + 0) + 1 = n + 1, expose the successors."),
   topic("Steps", "Induct on", "Prove a claim at zero and then prove it at a successor using its value at the predecessor.", "Induct on variable.", "Induct on n.\nCase zero:\n  By reflexivity.\nCase successor as k, [IH]:\n  Rewrite [plus_succ_right].\n  Rewrite [IH].", "Prove 0 ⊕ n = n from the Natural Numbers deck. The predecessor k and fact IH belong to the successor case.", ["Induct on"]),
@@ -52,6 +64,10 @@ export const referenceTopics = [
   topic("Steps", "Right", "Choose the second alternative of a disjunction.", "Right.", "Right.\nUse [H2].", "For P ∨ Q, reduce the goal to Q."),
   topic("Clauses", "we have", "Restate a single cited fact as a mathematical expression. Lean checks that the expression has the type of that fact.", "From [reference], we have expression.", "From [H1], we have that x = 2.", "Confirm what H1 says before reasoning from it.", ["we have", "we have that"]),
   topic("Clauses", "apart as", "Separate the name of the fact used by Take from the two names introduced by the step.", "Take [reference] apart as first, second.", "Take [H1] apart as k, hK.", "For H1 : ∃ k : Int, n = 2 * k, name the witness k and the equality hK."),
+  topic("Clauses", "with", "Supply the explicit arguments of a theorem or name the second equality in a Chain step.", "Use Lean name with (argument), ….", "Use Lean Classical.em with (P).", "The declaration takes P : Prop and proves P ∨ ¬P."),
+  topic("Clauses", "backwards", "Reverse the orientation of a rewrite rule.", "Rewrite [equality] backwards.", "Rewrite [h] backwards.", "With h : a = b, replace occurrences of b by a."),
+  topic("Clauses", "in", "Rewrite a local fact while keeping the target selected.", "Rewrite [equality] in [fact].", "Rewrite [hEq] in [hP].", "With hEq : a = b and hP : P a, obtain hP : P b."),
+  topic("Clauses", "as", "Choose names for the bindings introduced by a case.", "Case left as [h]:", "Cases on [hOr].\nCase left as [hp]:\n  Use [hp].", "A left disjunct becomes the new local fact hp."),
   topic("Methods", "algebraically", "Run Lean’s grind tactic. It combines equality reasoning, theorem instantiation, and specialized solvers, including arithmetic.", "By arithmetic.  /  From [reference], algebraically.", "By arithmetic.\n\nFrom [H1], algebraically.", "Prove 2 * (n + 3) = 2 * n + 6 over Nat, or use H1 : 2 * x = 4 to prove x = 2.", ["algebraically", "arithmetically", "arithmetic", "algebra"], [
     "Read the types and hypotheses in Goals before choosing a method. Custom recursive operations may need an explicit rewrite or induction.",
     "The cited form attempts to clear uncited local facts where Lean permits it. The Step trace shows the tactic and goal transition.",
@@ -133,6 +149,18 @@ export function referenceTokenAt(line: string, offset: number, side: -1 | 1) {
     if (offset < start || offset > end || (offset === start && side < 0) || (offset === end && side > 0)) continue
     const topic = byToken.get(text.toLowerCase()) ?? (/^\d|^½/.test(text) ? referenceTopics.find((doc) => doc.title === "Numerals") : undefined)
     return { start, end, text, topic }
+  }
+}
+
+export function leanReference(declaration: LeanDeclaration): ReferenceDoc {
+  const argumentsList = declaration.parameters.filter((parameter) => parameter.role === "explicit")
+  return {
+    id: "lean/" + declaration.name, title: declaration.name, kind: "Lean declaration",
+    summary: declaration.summary?.trim() || "Declaration from the selected Lean runtime.",
+    signature: declaration.signature, parameters: declaration.parameters,
+    result: { label: "Result", type: declaration.result },
+    examples: [{ code: "Use Lean " + declaration.name + (argumentsList.length ? " with " + argumentsList.map(({ name }) => `(${name})`).join(", ") : "") + ".",
+      label: argumentsList.length ? "Apply the declaration to explicit arguments from your context. Lean infers implicit arguments and instances when it can." : "Use the declaration when its result matches the current goal." }],
   }
 }
 

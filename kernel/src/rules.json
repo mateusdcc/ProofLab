@@ -1,0 +1,32 @@
+{
+  "Introduce": {
+    "patterns": ["Π x : A, B(x) ⇒ x : A ⊢ B(x)", "P → Q ⇒ h : P ⊢ Q", "¬P ⇒ h : P ⊢ False"],
+    "shapes": ["forall", "implication", "negation"],
+    "example": { "code": "Introduce n.\nBy reflexivity.", "label": "For ∀ n : Nat, n = n, n is a value of type Nat. For an implication the new name instead denotes a proof of its premise. Choose a fresh name in either case." }
+  },
+  "Split": {
+    "patterns": ["P ∧ Q ⇒ left: P | right: Q", "P ↔ Q ⇒ forward: P → Q | backward: Q → P"],
+    "shapes": ["and", "iff"],
+    "example": { "code": "Split.\nCase forward:\n  Introduce h.\n  Use [h].\nCase backward:\n  Introduce h.\n  Use [h].", "label": "Prove P ↔ P. Each case has its own assumption named h. For P ∨ Q, choose Left or Right instead." }
+  },
+  "Left": {
+    "patterns": ["P ∨ Q ⇒ P"],
+    "shapes": ["or"],
+    "example": { "code": "Left.\nBy reflexivity.", "label": "For n = n ∨ Q, prove the first alternative. The other alternative can remain unproved." }
+  },
+  "Right": {
+    "patterns": ["P ∨ Q ⇒ Q"],
+    "shapes": ["or"],
+    "example": { "code": "Right.\nBy reflexivity.", "label": "For False ∨ n = n, the second alternative suffices even when the first is impossible." }
+  },
+  "Witness": {
+    "patterns": ["∃ x : A, P(x), t : A ⇒ P(t)"],
+    "shapes": ["exists"],
+    "example": { "code": "Witness (n + 1).\nSplit.\nBy arithmetic.\nBy reflexivity.", "label": "For ∃ k : Nat, n < k ∧ k = n + 1, substitution affects both conjuncts. A candidate of the wrong type is rejected." }
+  },
+  "reflexivity": {
+    "patterns": ["s = t, s ≡ t ⇒ ∅"],
+    "shapes": ["equality"],
+    "example": { "code": "By reflexivity.", "label": "Lean reduces n + 0 to n for Nat. A local hypothesis h : s = t does not make s and t definitionally equal. Use [h] to cite it." }
+  }
+}

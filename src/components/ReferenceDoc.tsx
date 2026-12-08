@@ -21,6 +21,11 @@ export function ReferenceArticle({ doc, preview = false, openEntry }: {
       <SectionHeading>{doc.signature ? "ProofScript reference" : "Syntax"}</SectionHeading>
       <pre><code>{doc.syntax}</code></pre>
     </section>}
+    {!!doc.transitions?.length && <section>
+      <SectionHeading>Goal transformation</SectionHeading>
+      <pre><code>{doc.transitions.join("\n")}</code></pre>
+      {!preview && <p>Γ is the local context. ⊢ marks the goal. Π is a dependent function type. ⇒ shows the result of the step, | separates goals, ∅ means the goal is closed, and ≡ means Lean can compute both expressions to the same form.</p>}
+    </section>}
     {doc.signature && <section>
       <SectionHeading>Lean signature</SectionHeading>
       <pre><code>{doc.signature}</code></pre>

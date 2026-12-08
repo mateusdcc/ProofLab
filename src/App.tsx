@@ -9,16 +9,16 @@ import { checkProof, completeArguments, naturalNumbersDeck, openDeckSource, prev
 import { MathFormula } from "./components/MathFormula"
 import ProofEditor, { type EditorApi } from "./components/ProofEditor"
 import { inspectorScrollContainer, Problems, ProofView } from "./components/ProofPanels"
-import { beforeStepGoals, checkedSubgoals, finishedLine, inspectProof, proofBeforeLine, subgoalPath } from "./proofState"
+import { beforeStepGoals, checkedSubgoals, finishedLine, inspectProof, openCases, proofBeforeLine, subgoalPath } from "./proofState"
 import { deckNotation } from "./leanNotation"
 import { bindingReference, entryReference, unknownReference } from "./proofSymbols"
-import { referenceGroups, referenceTopics, type ReferenceDoc } from "./proofReference"
-import { DocumentationPages, WorkbenchTabs } from "./components/DocumentationTabs"
+import { leanReference, referenceGroups, referenceTopics, type ReferenceDoc } from "./proofReference"
+import { DocumentationPages, Workbench, WorkbenchTabs } from "./components/DocumentationTabs"
 import { ReferenceArticle } from "./components/ReferenceDoc"
 import { SettingsPanel } from "./components/SettingsPanel"
 import { useDisplaySettings } from "./settings"
 import { layoutFields, resolvedLayout, themeNames, themeLayouts } from "./themes"
-import { Button, CommandDialog, CommandGroup, CommandItem, Tabs, TabsContent } from "./components/ui/workspace"
+import { Button, CommandDialog, CommandGroup, CommandItem, TabsContent } from "./components/ui/workspace"
 import { BookMarketplace, BookSwitcher } from "./components/BookMarketplace"
 import { composeBook, errorMessage, isExercise, loadBookLibrary, readBookSession, saveBookSession, type ReadingDeck } from "./books"
 
@@ -191,6 +191,7 @@ function App() {
   const checkedPrefix = goalTrace !== null && proofBeforeLine(goalTrace.source, boundary) === prefix
   const inspection = (!checkedPrefix ? goalTrace?.previous : undefined)
     ?? inspectProof(entry, source, subgoals, goalTrace?.result ?? result, inspectedLine, checkedPrefix && finished === "step")
+  const availableCases = openCases(source, inspectedLine, inspection.goals)
   const isDefinition = entry.kind === "definition"
   const complete = result?.status === "verified"
   const exercises = deck.entries.filter((item) => isExercise(item) && (!deck.book || deck.book.owners[item.id] === deck.book.id))
@@ -330,7 +331,7 @@ function App() {
     setOpenDocs((current) => current.filter((doc) => doc.id !== id))
   }
 
-  function resolveReference(token: string, line: number) {
+  async function resolveReference(token: string, line: number) {
     const bracketed = token.startsWith("[") && token.endsWith("]")
     const name = bracketed ? token.slice(1, -1) : token
     const snapshot = inspectProof(entry, source, subgoals, result, line)
@@ -341,15 +342,29 @@ function App() {
     if (subgoal) return bindingReference(deck.key, entry, { id: name, type: subgoal.target }, subgoals)
     const declaration = scopedDeck.entries.find((item) => item.id === name || "prooflab_" + item.id === name)
     if (declaration) return entryReference(scopedDeck, declaration, scopedEntry, session.verified)
-    return bracketed ? unknownReference(name) : undefined
+    if (bracketed) return unknownReference(name)
+    const leanName = source.split("\n")[line - 1]?.match(/^\s*use lean\s+([A-Za-z_][A-Za-z0-9_.']*)/i)?.[1]?.replace(/\.$/, "")
+    if (leanName === name || name.includes(".")) {
+      const lookup = await completeArguments(scopedDeck, entry, { before: "Use Lean " + name, lookup: true }).catch(() => null)
+      const declaration = lookup?.items[0]?.declaration
+      if (declaration) return leanReference(declaration)
+    }
+    return undefined
   }
 
   function completeTerm(before: string, line: number) {
     const prior = proofBeforeLine(source, line)
     const checked = [goalTrace, scopeTrace].find((trace) => trace && proofBeforeLine(trace.source, line) === prior)
-    const snapshot = inspectProof(entry, source, subgoals, checked?.result ?? result, line)
-    return completeArguments(scopedDeck, entry, before, snapshot.goals[0]?.context,
-      snapshot.goals.length ? snapshot.goals.map((goal) => goal.target) : [snapshot.selected?.target || entry.goal || ""])
+    const snapshot = inspectProof(entry, source, subgoals, checked?.result ?? null, line)
+    const preceding = inspectProof(entry, source, subgoals, checked?.result ?? null, Math.max(1, line - 1), line > 1)
+    const target = snapshot.goals[0]?.target
+    return completeArguments(scopedDeck, entry, {
+      before, proof: prior, proofs: proofInputs,
+      context: checked || !prior.trim() ? snapshot.goals[0]?.context ?? snapshot.declared : undefined,
+      targets: snapshot.goals.length ? snapshot.goals.map((goal) => goal.target) : [snapshot.selected?.target || entry.goal || ""],
+      case_names: checked ? snapshot.goals.flatMap((goal) => goal.name ? [goal.name] : []) : undefined,
+      goal_shape: target && target === preceding.goals[0]?.target ? preceding.shape : undefined,
+    })
   }
 
   function executeCheck(useModel: boolean, liveGoals = false) {
@@ -636,11 +651,11 @@ function App() {
       </div>
     </header>
 
-    <div className={`workspace ${navigatorOpen && !marketplaceOpen ? "with-navigator" : ""} ${viewerOpen && !marketplaceOpen ? "with-viewer" : ""}`}>
+    <div className={`workspace ${navigatorOpen ? "with-navigator" : ""} ${viewerOpen ? "with-viewer" : ""}`}>
       <nav className="activity" aria-label="Workspace tools">
-        <Button disabled={marketplaceOpen} aria-label="Toggle symbol navigator" title="Symbol navigator" aria-pressed={!marketplaceOpen && navigatorOpen} className={!marketplaceOpen && navigatorOpen ? "active" : ""} onClick={toggleNavigator}><ListTree size={21} /></Button>
-        <Button disabled={marketplaceOpen} aria-label="Find a symbol" title="Find a symbol" onClick={() => setPalette("symbols")}><Search size={20} /></Button>
-        <Button disabled={marketplaceOpen} aria-label="Toggle proof viewer" title="Proof inspector" aria-pressed={!marketplaceOpen && viewerOpen} onClick={() => {
+        <Button aria-label="Toggle symbol navigator" title="Symbol navigator" aria-pressed={navigatorOpen} className={navigatorOpen ? "active" : ""} onClick={toggleNavigator}><ListTree size={21} /></Button>
+        <Button aria-label="Find a symbol" title="Find a symbol" onClick={() => setPalette("symbols")}><Search size={20} /></Button>
+        <Button aria-label="Toggle proof viewer" title="Proof inspector" aria-pressed={viewerOpen} onClick={() => {
           if (viewerOpen) { rememberInspectorScroll(); setViewerOpen(false) }
           else showProofViewer()
         }}><Layers3 size={20} /></Button>
@@ -651,7 +666,7 @@ function App() {
         <Button aria-label="Settings" title="Settings" onClick={(event) => openSettings(event.currentTarget)}><Settings2 size={20} /></Button>
       </nav>
 
-      {navigatorOpen && !marketplaceOpen && <aside className="navigator" aria-label="Symbol navigator">
+      {navigatorOpen && <aside className="navigator" aria-label="Symbol navigator">
         <div className="panel-heading"><span>Navigator</span><Button className="icon-button" title="Find a symbol" aria-label="Search symbols" onClick={() => setPalette("symbols")}><Search size={15} /></Button></div>
         <div className="deck-heading"><div className="deck-icon"><BookOpen size={17} /></div><div><strong>{deck.title}</strong><code>{deck.filename}</code></div></div>
         <div className="symbol-list" ref={navigatorList} onScroll={() => setNavigatorPreview(null)}>
@@ -689,15 +704,14 @@ function App() {
           <progress max={Math.max(propositionCount, 1)} value={completedExercises} aria-label="Verified propositions" />
         </div>
       </aside>}
-      {navigatorOpen && !marketplaceOpen && !palette && !settingsOpen && navigatorPreview && <div id="navigator-preview" role="tooltip" className="navigator-tooltip"
+      {navigatorOpen && !palette && !settingsOpen && navigatorPreview && <div id="navigator-preview" role="tooltip" className="navigator-tooltip"
         style={{ top: navigatorPreview.top, left: navigatorPreview.left, maxWidth: window.innerWidth - navigatorPreview.left - 10 }}>
         <code>[{navigatorPreview.item.id}]</code>
         <MathFormula text={navigatorPreview.item.statement} latex={navigatorPreview.item.latex} notation={notation}
           leanSource={navigatorPreview.item.goal ?? navigatorPreview.item.value} wrap />
       </div>}
 
-      <main className="main-pane">
-        <Tabs value={activeTab} onValueChange={(tab) => tab === "marketplace" ? openMarketplace() : setActiveTab(tab)} className="workbench-tabs" activationMode="manual">
+      <Workbench activeTab={activeTab} onTabChange={(tab) => tab === "marketplace" ? openMarketplace() : setActiveTab(tab)}>
           <WorkbenchTabs {...{ entry, complete, previous, next, viewerOpen, select, activeTab, closeDoc }}
             tabs={openDocs} showViewer={showProofViewer} />
           {!!notice && <div className="notice" role="alert"><CircleAlert size={16} /><span>{notice}</span><Button className="icon-button" aria-label="Dismiss notification" onClick={() => setNotice("")}><X size={14} /></Button></div>}
@@ -757,16 +771,15 @@ function App() {
               </section>}
             <Problems diagnostics={diagnostics} checking={checking} open={problemsOpen} onToggle={() => setProblemsOpen(!problemsOpen)} reveal={reveal} />
           </DocumentationPages>
-        </Tabs>
-      </main>
+      </Workbench>
 
-      {viewerOpen && !marketplaceOpen && <ProofView deck={scopedDeck} verified={session.verified} openDoc={openDoc} entry={scopedEntry}
+      {viewerOpen && <ProofView deck={scopedDeck} verified={session.verified} openDoc={openDoc} entry={scopedEntry}
         inspection={inspection} result={result} lean={result?.lean || goalTrace?.result.lean || ""}
         wrapTargets={wrapTargets} notation={notation}
         step={showStepTrace ? goalTrace?.result.steps?.findLast((step) => step.line <= inspectedLine) : undefined}
         tab={inspectorTab} pane={inspectorPane} scrollTop={inspectorScroll.current.get(inspectorTabKey) ?? 0}
         onTabChange={(tab) => { rememberInspectorScroll(); setInspectorTab(tab) }}
-        subgoals={subgoals} checking={checking} reveal={reveal}
+        subgoals={subgoals} availableCases={availableCases} checking={checking} reveal={reveal}
         close={() => { rememberInspectorScroll(); setViewerOpen(false) }} />}
     </div>
 

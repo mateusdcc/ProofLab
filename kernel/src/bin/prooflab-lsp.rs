@@ -21,6 +21,15 @@ fn argument_items(params: &Value, source: &str, workspace: &Workspace) -> Option
         deck: workspace.deck.clone(),
         active: workspace.active.clone(),
         before,
+        proof: source
+            .split('\n')
+            .take(line as usize)
+            .collect::<Vec<_>>()
+            .join("\n"),
+        proofs: HashMap::new(),
+        case_names: None,
+        goal_shape: None,
+        lookup: false,
         context: None,
         targets: Vec::new(),
     })?)
@@ -34,6 +43,47 @@ fn argument_items(params: &Value, source: &str, workspace: &Workspace) -> Option
     })).collect())
 }
 
+fn lean_hover(params: &Value, source: &str, workspace: &Workspace) -> Option<Value> {
+    let row = source
+        .lines()
+        .nth(params["position"]["line"].as_u64()? as usize)?;
+    let character = params["position"]["character"].as_u64()? as usize;
+    let step = row.trim_start();
+    let operand = step.get(9..)?;
+    if !step.get(..9)?.eq_ignore_ascii_case("use lean ") {
+        return None;
+    }
+    let operand = operand.trim_start();
+    let start = row[..row.len() - operand.len()].encode_utf16().count();
+    let end = operand
+        .find(|ch: char| !(ch.is_ascii_alphanumeric() || "_.'".contains(ch)))
+        .unwrap_or(operand.len());
+    let name = operand[..end].trim_end_matches('.');
+    if character < start || character >= start + name.len() {
+        return None;
+    }
+    let completion =
+        serde_json::to_value(prooflab_kernel::argument_completion(&ArgumentRequest {
+            deck: workspace.deck.clone(),
+            active: workspace.active.clone(),
+            before: format!("Use Lean {name}"),
+            proof: String::new(),
+            context: None,
+            targets: Vec::new(),
+            proofs: HashMap::new(),
+            case_names: None,
+            goal_shape: None,
+            lookup: true,
+        })?)
+        .ok()?;
+    let doc = &completion["items"].as_array()?.first()?["declaration"];
+    let summary = doc["summary"].as_str().unwrap_or("");
+    let signature = doc["signature"].as_str()?;
+    Some(
+        json!({"contents": {"kind":"markdown","value":format!("```lean\n{name} : {signature}\n```\n\n{summary}")}}),
+    )
+}
+
 fn next_line(params: &Value, source: &str, workspace: &Workspace) -> Option<Value> {
     let position = &params["position"];
     let row = usize::try_from(position["line"].as_u64()?).ok()?;
@@ -44,7 +94,7 @@ fn next_line(params: &Value, source: &str, workspace: &Workspace) -> Option<Valu
         return None;
     }
     let typed = current.trim_start_matches(' ');
-    if typed.starts_with("--") || typed.ends_with('.') {
+    if typed.starts_with("--") || typed.ends_with('.') || typed.ends_with(':') {
         return None;
     }
     let indent = current.len() - typed.len();
@@ -68,11 +118,45 @@ fn next_line(params: &Value, source: &str, workspace: &Workspace) -> Option<Valu
     Some(json!([{"insertText":next,"range":{"start":start,"end":position}}]))
 }
 
+fn keyword_items() -> Vec<Value> {
+    [
+        "From",
+        "To show",
+        "Therefore",
+        "By",
+        "Use",
+        "Use Lean",
+        "Exact",
+        "Apply",
+        "Rewrite",
+        "Chain",
+        "Change goal to",
+        "Induct on",
+        "Cases on",
+        "Case",
+        "Unfold",
+        "Introduce",
+        "Witness",
+        "Split",
+        "Take",
+        "Left",
+        "Right",
+        "algebraically",
+        "reflexivity",
+        "assumption",
+        "symmetry",
+    ]
+    .iter()
+    .map(|label| json!({"label":label,"kind":14}))
+    .collect()
+}
+
 fn main() -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
     let (connection, threads) = Connection::stdio();
     let params = connection.initialize(json!({
         "textDocumentSync": 1,
         "completionProvider": {"triggerCharacters": [" ", "[", "(", ",", "."]},
+        "hoverProvider": true,
         "inlineCompletionProvider": true,
     }))?;
     let workspace = serde_json::from_value::<Workspace>(params["initializationOptions"].clone())
@@ -85,60 +169,48 @@ fn main() -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
                 if connection.handle_shutdown(&request)? {
                     break;
                 }
-                let response = if request.method == "textDocument/completion" {
-                    let arguments = workspace.as_deref().and_then(|workspace| {
-                        let uri = request.params["textDocument"]["uri"].as_str()?;
-                        argument_items(&request.params, documents.get(uri)?, workspace)
+                let source = request.params["textDocument"]["uri"]
+                    .as_str()
+                    .and_then(|uri| documents.get(uri));
+                let method = request.method.as_str();
+                if matches!(
+                    method,
+                    "textDocument/completion"
+                        | "textDocument/inlineCompletion"
+                        | "textDocument/hover"
+                ) {
+                    let source = source.cloned();
+                    let workspace = workspace.clone();
+                    let sender = connection.sender.clone();
+                    std::thread::spawn(move || {
+                        let context = source.as_deref().zip(workspace.as_deref());
+                        let result = match request.method.as_str() {
+                            "textDocument/completion" => json!(
+                                context
+                                    .and_then(|(source, workspace)| argument_items(
+                                        &request.params,
+                                        source,
+                                        workspace
+                                    ))
+                                    .unwrap_or_else(keyword_items)
+                            ),
+                            "textDocument/inlineCompletion" => context
+                                .and_then(|(source, workspace)| {
+                                    next_line(&request.params, source, workspace)
+                                })
+                                .unwrap_or(Value::Null),
+                            _ => context
+                                .and_then(|(source, workspace)| {
+                                    lean_hover(&request.params, source, workspace)
+                                })
+                                .unwrap_or(Value::Null),
+                        };
+                        let _ =
+                            sender.send(Message::Response(Response::new_ok(request.id, result)));
                     });
-                    let items = arguments.unwrap_or_else(|| {
-                        [
-                            "From",
-                            "To show",
-                            "Therefore",
-                            "By",
-                            "Use",
-                            "Exact",
-                            "Apply",
-                            "Rewrite",
-                            "Chain",
-                            "Change goal to",
-                            "Induct on",
-                            "Case zero:",
-                            "Case successor as",
-                            "Unfold",
-                            "Introduce",
-                            "Witness",
-                            "Split",
-                            "Take",
-                            "Left",
-                            "Right",
-                            "algebraically",
-                            "reflexivity",
-                            "assumption",
-                            "symmetry",
-                        ]
-                        .iter()
-                        .map(|label| json!({"label":label,"kind":14}))
-                        .collect()
-                    });
-                    Response::new_ok(request.id, items)
-                } else if request.method == "textDocument/inlineCompletion" {
-                    let source: Option<&String> = request.params["textDocument"]["uri"]
-                        .as_str()
-                        .and_then(|uri| documents.get(uri));
-                    if let (Some(source), Some(workspace)) = (source.cloned(), workspace.clone()) {
-                        let sender = connection.sender.clone();
-                        std::thread::spawn(move || {
-                            let result = next_line(&request.params, &source, &workspace);
-                            let _ = sender
-                                .send(Message::Response(Response::new_ok(request.id, result)));
-                        });
-                        continue;
-                    }
-                    Response::new_ok(request.id, Value::Null)
-                } else {
-                    Response::new_err(request.id, -32601, "Method not found".into())
-                };
+                    continue;
+                }
+                let response = Response::new_err(request.id, -32601, "Method not found".into());
                 connection.sender.send(Message::Response(response))?;
             }
             Message::Notification(notification) => {

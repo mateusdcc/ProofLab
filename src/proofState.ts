@@ -119,5 +119,36 @@ export function inspectProof(entry: Entry, text: string, subgoals: Subgoal[], re
   const declared = [...entry.variables ?? [], ...entry.hypotheses ?? []]
   const closed = step ? step.after.length === 0
     : (selected ? selected.closed === true : result?.status === "verified") && !current
-  return { selected, current, goals, declared, closed, after: step?.line }
+  return { selected, current, goals, declared, closed, after: step?.line, shape: step?.goal_shapes?.[0] }
+}
+
+export function openCases(source: string, line: number, goals: ReturnType<typeof inspectProof>["goals"]) {
+  const rows = source.split("\n")
+  const indent = rows[line - 1]?.match(/^ */)?.[0].length ?? 0
+  const branch = rows.slice(0, line).findLastIndex((row) => {
+    const text = row.trimStart()
+    return row.length - text.length === indent && /^(?:split\.|cases on .*\.|induct on .*\.)\s*$/i.test(text)
+  })
+  if (branch < 0) return []
+  const split = rows[branch].trim().toLowerCase() === "split."
+  const induction = /^\s*induct on /i.test(rows[branch])
+  const labels: Record<string, string> = split
+    ? { left: "left", right: "right", mp: "forward", mpr: "backward" }
+    : induction ? { zero: "zero", succ: "successor" } : { inl: "left", inr: "right" }
+  return goals.flatMap((goal) => {
+    const tag = goal.name?.split(".").at(-1)
+    const name = tag && Object.hasOwn(labels, tag) ? labels[tag] : undefined
+    if (!name) return []
+    const header = rows.findIndex((row, index) => index > branch && row.length - row.trimStart().length === indent
+      && row.trim().match(proofCaseHeader)?.[2]?.split(" ")[0].toLowerCase() === name)
+    const fresh = (base: string) => {
+      let suffix = 1
+      let candidate = base
+      while (goal.context.some((binder) => binder.id === candidate)) candidate = base + ++suffix
+      return candidate
+    }
+    const bind = name === "successor" ? ` as ${fresh("k")}, [${fresh("IH")}]`
+      : split || induction ? "" : ` as [${fresh(name === "left" ? "hLeft" : "hRight")}]`
+    return [{ ...goal, name, line: header < 0 ? undefined : header + 1, syntax: "Case " + name + bind + ":" }]
+  })
 }

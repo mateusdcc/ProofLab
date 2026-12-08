@@ -15,11 +15,11 @@ A deck can set `runtime = "mathlib"` to select ProofLab’s curated Mathlib impo
 
 Use `prooflab-check --inline` for the next-line endpoint. Send the same request with `proof` containing the lines before the caret and `indent` giving the spaces already on the current line. Optionally send the later lines in `following` so the edit can be checked against the rest of the proof. The response is a Lean-checked ProofScript line or JSON null.
 
-The language server supports `textDocument/inlineCompletion`. Pass the deck TOML and selected theorem ID in `initializationOptions.deck` and `initializationOptions.active` for goal-aware suggestions.
+The language server supports `textDocument/completion`, `textDocument/hover`, and `textDocument/inlineCompletion`. Pass the deck TOML and selected theorem ID in `initializationOptions.deck` and `initializationOptions.active` for goal-aware suggestions. Inline completion validates a proposed step with Lean and rejects proposals that leave the state unchanged.
 
 ## Request paths
 
-The Tauri app calls the crate directly on a blocking thread. The browser development server keeps two JSON checkers running, one for live goals and one for full checks. The standalone language server keeps open documents in memory and dispatches its own requests.
+The Tauri app calls the crate directly on a blocking thread. The browser development server keeps separate JSON checkers for live goals, full checks, and completion requests. The standalone language server keeps open documents in memory and dispatches its own requests.
 
 ```mermaid
 flowchart LR
@@ -45,10 +45,11 @@ flowchart LR
     Check --> Compile
     Warm --> Lean["Persistent Lean frontend"]
     Check --> Once["One-shot Lean subprocess"]
+    Args -->|"Lean declarations"| Lookup["Lean completion worker"]
     Inline -->|"one or more calls"| Check
 ```
 
-The language server runs syntax linting when an editor sends document changes. It uses the compiler with an empty target and no Lean subprocess. Argument completion parses the current argument slot and deck, then suggests local names, visible definitions, and subexpressions from the supplied target and hypotheses. It also stays in Rust. The language server uses the deck context for these suggestions, and the desktop editor can pass context from a previous check. The language server returns keyword suggestions when there is no argument completion context. [Language server](src/bin/prooflab-lsp.rs) · [Argument completion](src/completion.rs)
+The language server runs syntax linting when an editor sends document changes. Completion uses the proof prefix and cursor position to select valid case headers, clauses, names, and structural proof steps. The desktop sends its existing checked goal and context when available. For `Use Lean`, the kernel queries declarations in the selected Lean runtime on a separate worker. The same lookup supplies the hover signature and the explicit parameter type for the active argument. [Language server](src/bin/prooflab-lsp.rs) · [Contextual completion](src/contextual.rs) · [Lean declaration lookup](src/declarations.lean)
 
 ## One proof check
 
@@ -151,10 +152,10 @@ The translation cache stores tactic choices in memory and on disk. Even a cache 
 
 ```mermaid
 flowchart LR
-    Prefix["Check the proof prefix"] --> Goal{"Usable open goal at the cursor?"}
+    Prefix["Check the proof prefix and read its goal type"] --> Goal{"Usable open goal at the cursor?"}
     Goal -->|"no"| None["Return no suggestion"]
     Goal -->|"yes"| Candidates["Generate candidate steps from the goal"]
-    Candidates --> Trial["Append one candidate and run a fresh proof check"]
+    Candidates --> Trial["Append one candidate and run a Lean proof check"]
     Trial -->|"no progress"| Next{"Another candidate?"}
     Trial -->|"goal changes or closes"| Suffix{"Later proof steps?"}
     Suffix -->|"yes"| Full["Run another check with the later text appended"]
@@ -165,7 +166,7 @@ flowchart LR
     Next -->|"no"| None
 ```
 
-Inline completion disables new model calls and the extra step traces. It still needs Lean for the initial goal and for each candidate it tries. The standalone language server, CLI, and Tauri command expose this path. The desktop editor’s argument menu uses the separate completion path that stays in Rust. [Inline completion](src/inline.rs)
+Inline completion disables model calls. It uses the goal type and local context to select candidates, then checks each candidate with Lean. The desktop menu and the LSP share the structural rules described in the reference. [Rule metadata](src/rules.json) The standalone language server, CLI, and Tauri command expose this path. The desktop editor’s argument menu uses the separate completion path that stays in Rust. [Inline completion](src/inline.rs)
 
 ## What runs while editing
 

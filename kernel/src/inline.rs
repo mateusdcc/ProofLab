@@ -1,4 +1,4 @@
-use crate::{CheckRequest, CheckResult, ProofState, check, language};
+use crate::{CheckRequest, CheckResult, ProofState, check_with, language, rules, warm};
 use serde::Deserialize;
 use std::collections::HashSet;
 
@@ -21,8 +21,8 @@ pub fn inline_completion(mut request: InlineRequest) -> Option<String> {
         return None;
     }
     request.context.use_model = false;
-    request.context.trace_steps = false;
-    let before = check(&request.context);
+    request.context.trace_steps = true;
+    let before = check_with(&request.context, Some(warm::Lane::Assist));
     if before.status != "open" || has_pending_model(&before) {
         return None;
     }
@@ -31,7 +31,13 @@ pub fn inline_completion(mut request: InlineRequest) -> Option<String> {
     if deepest_open_subgoal(&before) > depth {
         return None;
     }
-    let candidates = candidates(state);
+    let shape = before
+        .steps
+        .iter()
+        .find(|step| step.line == state.line)
+        .and_then(|step| step.goal_shapes.first())
+        .map(String::as_str);
+    let candidates = candidates(state, shape);
     if !request.context.proof.is_empty() && !request.context.proof.ends_with('\n') {
         request.context.proof.push('\n');
     }
@@ -44,7 +50,7 @@ pub fn inline_completion(mut request: InlineRequest) -> Option<String> {
     for candidate in candidates {
         request.context.proof.truncate(prefix);
         request.context.proof.push_str(&candidate);
-        let after = check(&request.context);
+        let after = check_with(&request.context, Some(warm::Lane::Assist));
         if after.status == "verified"
             || (after.status == "open"
                 && !has_pending_model(&after)
@@ -53,7 +59,7 @@ pub fn inline_completion(mut request: InlineRequest) -> Option<String> {
             if has_following_steps {
                 request.context.proof.push('\n');
                 request.context.proof.push_str(&request.following);
-                let full = check(&request.context);
+                let full = check_with(&request.context, Some(warm::Lane::Assist));
                 if !matches!(full.status, "open" | "verified") || has_pending_model(&full) {
                     continue;
                 }
@@ -87,7 +93,7 @@ fn deepest_open_subgoal(result: &CheckResult) -> usize {
         .unwrap_or(1)
 }
 
-fn candidates(state: &ProofState) -> Vec<String> {
+fn candidates(state: &ProofState, shape: Option<&str>) -> Vec<String> {
     let mut context = Vec::new();
     let mut goal = None;
     for line in state.text.lines() {
@@ -105,6 +111,9 @@ fn candidates(state: &ProofState) -> Vec<String> {
         }
     }
     let Some(goal) = goal else { return Vec::new() };
+    let shape = shape
+        .filter(|shape| !shape.is_empty())
+        .unwrap_or_else(|| rules::printed_shape(goal));
     let names: HashSet<_> = context.iter().map(|(name, _)| *name).collect();
     let mut suggestions = Vec::new();
     if let Some((name, _)) = context
@@ -134,15 +143,17 @@ fn candidates(state: &ProofState) -> Vec<String> {
     {
         suggestions.push("By square nonnegativity.".into());
     }
-    if goal.starts_with('∃') {
+    if rules::applies("Witness", shape) {
         if let Some(witness) = witness(goal) {
             suggestions.push(format!("Witness ({witness})."));
         }
-    } else if goal.starts_with('∀') || sides(goal, '→').is_some() || goal.starts_with('¬') {
+    } else if rules::applies("Introduce", shape) {
         suggestions.push(format!("Introduce {}.", fresh("h", &names)));
-    } else if sides(goal, '∧').is_some() || sides(goal, '↔').is_some() {
+    } else if rules::applies("Split", shape) {
         suggestions.push("Split.".into());
-    } else if let Some((left, right)) = sides(goal, '∨') {
+    } else if rules::applies("Left", shape)
+        && let Some((left, right)) = sides(goal, '∨')
+    {
         let matches = |term: &str| {
             term.trim() == "True"
                 || context
@@ -155,7 +166,9 @@ fn candidates(state: &ProofState) -> Vec<String> {
         if matches(left) {
             suggestions.push("Left.".into());
         }
-    } else if let Some((left, right)) = sides(goal, '=') {
+    } else if rules::applies("reflexivity", shape)
+        && let Some((left, right)) = sides(goal, '=')
+    {
         if normalized(left) == normalized(right) {
             suggestions.push("By reflexivity.".into());
         }
@@ -187,7 +200,7 @@ fn candidates(state: &ProofState) -> Vec<String> {
     suggestions
 }
 
-fn witness(goal: &str) -> Option<&str> {
+pub(crate) fn witness(goal: &str) -> Option<&str> {
     let (binder, property) = sides(goal.strip_prefix('∃')?, ',')?;
     let variable = binder.split_whitespace().next()?;
     let (left, right) = sides(property, '∧').unwrap_or((property, ""));
@@ -217,11 +230,11 @@ fn fresh(base: &str, names: &HashSet<&str>) -> String {
         .unwrap()
 }
 
-fn normalized(term: &str) -> String {
+pub(crate) fn normalized(term: &str) -> String {
     term.chars().filter(|ch| !ch.is_whitespace()).collect()
 }
 
-fn sides(term: &str, operator: char) -> Option<(&str, &str)> {
+pub(crate) fn sides(term: &str, operator: char) -> Option<(&str, &str)> {
     let mut depth = 0i32;
     for (index, ch) in term.char_indices() {
         match ch {

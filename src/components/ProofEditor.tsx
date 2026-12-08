@@ -50,7 +50,7 @@ type Props = {
   onEdit: (text: string) => void
   onCursor: (line: number, column: number) => void
   onInspect: (line: number, column: number) => void
-  resolveReference: (name: string, line: number) => ReferenceDoc | undefined
+  resolveReference: (name: string, line: number) => Promise<ReferenceDoc | undefined>
   openDoc: (doc: ReferenceDoc) => void
   onReady: (api: EditorApi | null) => void
 }
@@ -98,20 +98,27 @@ export default function ProofEditor(props: Props) {
     async function complete(context: CompletionContext) {
       const line = context.state.doc.lineAt(context.pos)
       const text = line.text.slice(0, context.pos - line.from)
-      if (/^\s*(?:(?:rewrite|apply|use|exact)\s+\[\w+\](?:\s+backwards)?\s+with\s+|witness\s+|change goal to\s+|to show \[\w+\]:)/i.test(text)) {
+      if (text.trimStart().startsWith("--")) return null
+      const contextual = /^(?:case\s|cases on\s|from\s|take\s|use\s|exact\s|apply\s|rewrite\s|unfold\s|chain\s|witness\s|change goal to\s|to show .+:|induct on\s)/i.test(text.trimStart())
+        || /^(?:split|introduce|left|right|witness|by\s|therefore,)/i.test(text.trimStart())
+        || /,\s*by\s/i.test(text)
+        || (context.explicit && !text.trim())
+      if (contextual) {
         const result = await current.current.completeTerm(text, line.number).catch(() => null)
-        if (context.aborted || !result?.items.length) return null
-        return {
+        if (context.aborted) return null
+        if (result?.items.length) return {
           from: line.from + result.from, filter: false,
-          options: result.items.map((item) => ({ label: item.label, detail: item.detail, apply: item.insert, type: "variable" })),
+          options: result.items.map((item) => ({
+            label: item.label, detail: item.detail, apply: item.insert,
+            type: item.declaration ? "function" : item.label.startsWith("[") ? "variable" : "keyword",
+            info: item.declaration?.summary ?? undefined,
+          })),
         }
+        if (/^\s*(?:case\s|use lean\s)/i.test(text)) return null
       }
       const reference = context.matchBefore(/\[[A-Za-z0-9_]*$/)
-      if (reference) {
-        const prefix = context.state.doc.sliceString(0, context.pos)
-        const local = [...prefix.matchAll(/To show \[([A-Za-z]\w*)\]:|Introduce ([A-Za-z]\w*)\.|apart as ([A-Za-z]\w*),\s*([A-Za-z]\w*)\.|Case successor as [A-Za-z]\w*,\s*\[([A-Za-z]\w*)\]:|Case (?:left|right) as \[([A-Za-z]\w*)\]:/gi)]
-          .flatMap((match) => match.slice(1).filter(Boolean))
-        return { from: reference.from, options: [...new Set([...current.current.references, ...local])].map((name) => ({ label: `[${name}]`, type: "variable" })) }
+      if (reference && !contextual) {
+        return { from: reference.from, options: current.current.references.map((name) => ({ label: `[${name}]`, type: "variable" })) }
       }
       const method = text.match(/(?:^\s*By\s+|,\s*by\s+|^\s*Therefore,\s*)([A-Za-z ]*)$/i)
       const step = text.match(/^\s*([A-Za-z]+(?: +[A-Za-z]+)*[ ]*)?$/)

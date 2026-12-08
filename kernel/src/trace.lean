@@ -64,7 +64,19 @@ elab "prooflab_internal_reduce" : tactic => do
 elab "prooflab_internal_after" : tactic => do
   try
     let goals ← getGoals
-    let states ← goals.mapM fun goal => return (← ppGoal goal).pretty 100
+    let states ← goals.mapM fun goal => goal.withContext do
+      let target ← instantiateMVars (← goal.getType)
+      let shape := match target.consumeMData with
+        | .forallE _ _ body _ => if body.hasLooseBVars then "forall" else "implication"
+        | target => match target.getAppFn.constName with
+          | `Not => "negation"
+          | `And => "and"
+          | `Iff => "iff"
+          | `Or => "or"
+          | `Exists => "exists"
+          | `Eq => "equality"
+          | _ => ""
+      return Json.mkObj [("text", toJson ((← ppGoal goal).pretty 100)), ("shape", toJson shape)]
     logInfo (toJson states).compress
   catch _ => pure ()
 

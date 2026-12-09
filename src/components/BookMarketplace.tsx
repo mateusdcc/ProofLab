@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useState } from "react"
 import { BookOpen, Check, ChevronDown, CircleAlert, Download, GitCommit, Library, RefreshCw, Search, Store } from "lucide-react"
-import { naturalNumbersDeck, starterDeck, type Deck } from "../deck"
+import { bundledDecks, type Deck } from "../deck"
 import {
   composeBook, errorMessage, fetchBookCatalog, installBook, installPlan, isExercise,
   readBookSession, sameEdition, type BookLibrary, type ListedBook, type ReadingDeck,
@@ -32,10 +32,9 @@ export function BookSwitcher({ deck, library, recentImport, onSelect, onImport, 
         {installed.map((book) => <option key={book.id} value={`book:${book.id}`}>{book.manifest.title}</option>)}
       </optgroup>}
       <optgroup label="Built-in decks">
-        <option value={starterDeck.key}>{starterDeck.title}</option>
-        <option value={naturalNumbersDeck.key}>{naturalNumbersDeck.title}</option>
+        {bundledDecks.map((bundled) => <option key={bundled.key} value={bundled.key}>{bundled.title}</option>)}
       </optgroup>
-      {local && local.key !== starterDeck.key && local.key !== naturalNumbersDeck.key && <option value={local.key}>{local.title}</option>}
+      {local && !bundledDecks.some((bundled) => bundled.key === local.key) && <option value={local.key}>{local.title}</option>}
       <option value="marketplace">Browse marketplace…</option>
       <option value="import">Open a TOML file…</option>
     </select>

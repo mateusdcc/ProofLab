@@ -104,7 +104,7 @@ export default function ProofEditor(props: Props) {
       if (text.trimStart().startsWith("--")) return null
       const unicode = unicodeCompletion(context)
       if (unicode) return unicode.options.length ? unicode : null
-      const contextual = /^(?:case\s|cases on\s|from\s|take\s|use\s|exact\s|apply\s|rewrite\s|unfold\s|chain\s|witness\s|change goal to\s|to show .+:|induct on\s)/i.test(text.trimStart())
+      const contextual = /^(?:case\s|cases on\s|from\s|take\s|use\s|exact\s|apply\s|rewrite\s|unfold\s|chain\s|witness\s|define\s|change goal to\s|to show .+:|induct on\s)/i.test(text.trimStart())
         || /^(?:split|introduce|left|right|witness|by\s|therefore,)/i.test(text.trimStart())
         || /,\s*by\s/i.test(text)
         || (context.explicit && !text.trim())

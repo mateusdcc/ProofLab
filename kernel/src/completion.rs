@@ -1,6 +1,6 @@
 use crate::{
     Binder, CheckRequest, Deck, Declaration,
-    contextual::{case_completion, contextual_steps},
+    contextual::{case_completion, contextual_steps, evidence_completion},
     declarations::declarations,
     warm,
 };
@@ -20,7 +20,7 @@ static LEAN_ARGS: LazyLock<Regex> = LazyLock::new(|| {
 static LEAN_NAME: LazyLock<Regex> =
     LazyLock::new(|| Regex::new(r"(?i)^\s*use lean\s+([A-Za-z0-9_.']*)[ \t]*$").unwrap());
 static TERM_START: LazyLock<Regex> = LazyLock::new(|| {
-    Regex::new(r"(?i)^\s*(?:witness\s+|change goal to\s+|to show \[[A-Za-z]\w*\]:\s*)").unwrap()
+    Regex::new(r"(?i)^\s*(?:witness\s+|change goal to\s+|to show \[[A-Za-z]\w*\]:\s*|define \[[A-Za-z]\w*\]\s*(?::[^=]+)?\s*:=\s*)").unwrap()
 });
 static BINDER_GROUP: LazyLock<Regex> =
     LazyLock::new(|| Regex::new(r"\(\s*([A-Za-z_]\w*(?:\s+[A-Za-z_]\w*)*)\s*:").unwrap());
@@ -248,7 +248,9 @@ pub fn argument_completion(request: &ArgumentRequest) -> Option<ArgumentCompleti
         .or_else(|| derived.as_ref().map(|(_, _, cases)| cases.as_slice()))
         .unwrap_or(&[]);
 
-    if let Some(result) = case_completion(request, cases, &locals) {
+    if let Some(result) = case_completion(request, cases, &locals)
+        .or_else(|| evidence_completion(&request.before, &locals))
+    {
         return Some(result);
     }
     let reference_arguments = APPLICATION_ARGS.captures(&request.before);
@@ -335,6 +337,9 @@ pub fn argument_completion(request: &ArgumentRequest) -> Option<ArgumentCompleti
             .sum::<usize>();
         let name = format!("prooflab_{}", definition.id);
         applications.insert(name, (arity, signature));
+        if let Some(symbol) = &definition.symbol {
+            applications.insert(symbol.clone(), (arity, signature));
+        }
     }
     let mut targets: Vec<&str> = request.targets.iter().map(String::as_str).collect();
     if targets.is_empty() {

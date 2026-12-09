@@ -8,6 +8,7 @@ import walkthrough from "../docs/walkthrough.md?raw"
 import objects from "../docs/objects.md?raw"
 import search from "../docs/search.md?raw"
 import books from "../docs/books.md?raw"
+import topology from "../../books/topology/README.md?raw"
 import { MathFormula } from "./MathFormula"
 import { ReferenceArticle } from "./ReferenceDoc"
 
@@ -16,6 +17,7 @@ const pages = [
   { id: "objects", title: "Proof objects", markdown: objects },
   { id: "search", title: "Semantic search", markdown: search },
   { id: "books", title: "Book documentation", markdown: books },
+  { id: "point-set-topology", title: "Point-set topology", markdown: topology },
 ] as const
 const mathPlugins = [remarkMath]
 const markdownComponents: React.ComponentProps<typeof Markdown>["components"] = {

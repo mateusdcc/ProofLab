@@ -29,6 +29,19 @@ static WITH_REFERENCE: LazyLock<Regex> = LazyLock::new(|| {
     Regex::new(r"(?i)^(use|exact|apply|unfold) \[([A-Za-z][A-Za-z0-9_]*)\](?: with (.+))?$")
         .unwrap()
 });
+static APPLY_USING: LazyLock<Regex> = LazyLock::new(|| {
+    Regex::new(r"(?i)^apply \[([A-Za-z][A-Za-z0-9_]*)\](?: with (.+?))? using (\[[A-Za-z][A-Za-z0-9_]*\](?:,\s*\[[A-Za-z][A-Za-z0-9_]*\])*)$")
+        .unwrap()
+});
+static DEFINE_LOCAL: LazyLock<Regex> = LazyLock::new(|| {
+    Regex::new(r"(?i)^define \[([A-Za-z][A-Za-z0-9_]*)\](?:\s*:\s*(.+?))?\s*:=\s*(.+)$").unwrap()
+});
+static EXTENSIONALITY: LazyLock<Regex> =
+    LazyLock::new(|| Regex::new(r"(?i)^extensionally as ([A-Za-z][A-Za-z0-9_]*)$").unwrap());
+static UNFOLD_IN: LazyLock<Regex> = LazyLock::new(|| {
+    Regex::new(r"(?i)^unfold \[([A-Za-z][A-Za-z0-9_]*)\] in \[([A-Za-z][A-Za-z0-9_]*)\]$").unwrap()
+});
+static LAMBDA: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"λ\s+").unwrap());
 static USE_LEAN: LazyLock<Regex> = LazyLock::new(|| {
     Regex::new(
         r"(?i)^use lean ([A-Za-z_][A-Za-z0-9_']*(?:\.[A-Za-z_][A-Za-z0-9_']*)*)(?: with (.+))?$",
@@ -115,6 +128,11 @@ pub(crate) fn term(raw: &str) -> Result<String, String> {
         .replace(">=", "≥")
         .replace("!=", "≠")
         .replace('½', "(1 / 2)");
+    let normalized = if normalized.contains('↦') && LAMBDA.is_match(&normalized) {
+        LAMBDA.replace_all(&normalized, "fun ").replace('↦', " => ")
+    } else {
+        normalized
+    };
     let multiplied = IMPLICIT_PRODUCT.replace_all(&normalized, "${1} * ${2}");
     Ok(SPACED_PRODUCT
         .replace_all(&multiplied, "${1}${2} * ${3}")
@@ -563,6 +581,28 @@ fn statement(
     line: usize,
 ) -> Result<String, StepIssue> {
     let text = with_period(raw)?;
+    if let Some(capture) = DEFINE_LOCAL.captures(text) {
+        let name = &capture[1];
+        let value = term(&capture[3]).map_err(syntax)?;
+        let ty = capture
+            .get(2)
+            .map(|ty| term(ty.as_str()))
+            .transpose()
+            .map_err(syntax)?;
+        bind_local(
+            frame,
+            name,
+            ty.clone().unwrap_or_default(),
+            "local definition",
+        )?;
+        let annotation = ty.map(|ty| format!(" : ({ty})")).unwrap_or_default();
+        return Ok(format!("let {name}{annotation} := ({value})"));
+    }
+    if let Some(capture) = EXTENSIONALITY.captures(text) {
+        let name = &capture[1];
+        bind_local(frame, name, String::new(), "introduced")?;
+        return Ok(format!("apply Set.ext\nintro {name}"));
+    }
     if let Some(capture) = FROM
         .captures(text)
         .or_else(|| REFERENCE_WITHOUT_COMMA.captures(text))
@@ -663,6 +703,41 @@ fn statement(
             .unwrap_or_default();
         return Ok(format!("exact ({name}{args})"));
     }
+    if let Some(capture) = APPLY_USING.captures(text) {
+        let rule = resolve(frame, &capture[1], lint_only)?;
+        let args = capture
+            .get(2)
+            .map(|args| term_arguments(args.as_str()))
+            .transpose()?
+            .unwrap_or_default();
+        let evidence = REFERENCE
+            .captures_iter(&capture[3])
+            .map(|fact| {
+                resolve(frame, &fact[1], lint_only).map(|binding| format!("exact {}", binding.lean))
+            })
+            .collect::<Result<Vec<_>, _>>()?;
+        return Ok(format!(
+            "focus\n  apply ({}{args})\n  all_goals first | {} | skip",
+            rule.lean,
+            evidence.join(" | ")
+        ));
+    }
+    if let Some(capture) = UNFOLD_IN.captures(text) {
+        let rule = resolve(frame, &capture[1], lint_only)?;
+        let location = resolve(frame, &capture[2], lint_only)?;
+        if !lint_only
+            && (!matches!(rule.kind, "definition" | "local definition")
+                || matches!(location.kind, "definition" | "theorem"))
+        {
+            return Err(syntax("Choose a definition and a local hypothesis."));
+        }
+        let unfold = if rule.kind == "local definition" {
+            format!("dsimp [{}]", rule.lean)
+        } else {
+            format!("unfold {}", rule.lean)
+        };
+        return Ok(format!("{unfold} at {}", location.lean));
+    }
     if let Some(capture) = WITH_REFERENCE.captures(text) {
         let reference = resolve(frame, &capture[2], lint_only)?;
         let args = capture
@@ -677,6 +752,9 @@ fn statement(
         };
         return match capture[1].to_ascii_lowercase().as_str() {
             "apply" => Ok(format!("apply {application}")),
+            "unfold" if args.is_empty() && reference.kind == "local definition" => {
+                Ok(format!("dsimp [{}]", reference.lean))
+            }
             "unfold" if args.is_empty() => Ok(format!("unfold {}", reference.lean)),
             "unfold" => Err(syntax(
                 "Unfold takes a definition name without explicit arguments.",
@@ -686,19 +764,7 @@ fn statement(
     }
     if let Some(capture) = INTRODUCE.captures(text) {
         let label = &capture[1];
-        if !identifier(label) || frame.references.contains_key(label) {
-            return Err(syntax(format!(
-                "Identifier {label} is reserved or already in scope."
-            )));
-        }
-        frame.references.insert(
-            label.into(),
-            Reference {
-                lean: label.into(),
-                ty: String::new(),
-                kind: "introduced",
-            },
-        );
+        bind_local(frame, label, String::new(), "introduced")?;
         return Ok(format!("intro {label}"));
     }
     if let Some(capture) = TAKE_APART.captures(text) {
@@ -738,8 +804,30 @@ fn statement(
         return technique(cue, &[], frame, model, lint_only, line);
     }
     Err(syntax(
-        "Start with From, To show, Therefore, Use, Apply, Rewrite, Unfold, Introduce, Take, Witness, Split, Induct, Cases on, Case, Change goal to, Chain, Left, Right, or By.",
+        "Start with a ProofScript step such as Introduce, Define, To show, Apply, Extensionally, Split, or By.",
     ))
+}
+
+fn bind_local(
+    frame: &mut Frame,
+    name: &str,
+    ty: String,
+    kind: &'static str,
+) -> Result<(), StepIssue> {
+    if !identifier(name) || frame.references.contains_key(name) {
+        return Err(syntax(format!(
+            "Identifier {name} is reserved or already in scope."
+        )));
+    }
+    frame.references.insert(
+        name.into(),
+        Reference {
+            lean: name.into(),
+            ty,
+            kind,
+        },
+    );
+    Ok(())
 }
 
 fn term_arguments(source: &str) -> Result<String, StepIssue> {
@@ -834,6 +922,8 @@ fn technique(
         "assumption" => return Ok("assumption".into()),
         "simplification" => return Ok("simp_all".into()),
         "decide" => return Ok("decide".into()),
+        "truth" => return Ok("exact True.intro".into()),
+        "excluded middle" => return Ok("apply Classical.em".into()),
         "" => return Err(syntax("Describe how to justify the proof step after “By”.")),
         _ => {}
     }

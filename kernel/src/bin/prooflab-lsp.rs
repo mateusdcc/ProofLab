@@ -196,6 +196,8 @@ fn keyword_items() -> Vec<Value> {
         "Case",
         "Unfold",
         "Introduce",
+        "Define",
+        "Extensionally",
         "Witness",
         "Split",
         "Take",
@@ -205,6 +207,8 @@ fn keyword_items() -> Vec<Value> {
         "reflexivity",
         "assumption",
         "symmetry",
+        "truth",
+        "excluded middle",
     ]
     .iter()
     .map(|label| json!({"label":label,"kind":14}))

@@ -1,0 +1,10 @@
+{
+  "schemaVersion": 1,
+  "id": "point-set-topology",
+  "title": "Point-set topology",
+  "description": "Work with sets and functions, construct topologies, and prove results about interior, closure, and continuity.",
+  "deck": "book.toml",
+  "docs": "README.md",
+  "requires": [],
+  "runtime": "mathlib"
+}

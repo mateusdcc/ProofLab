@@ -59,6 +59,7 @@ struct Entry {
     goal: Option<String>,
     signature: Option<String>,
     value: Option<String>,
+    symbol: Option<String>,
     #[serde(default)]
     variables: Vec<Binder>,
     #[serde(default)]
@@ -250,6 +251,7 @@ fn compile_check(
     }
     let deck: Deck = toml::from_str(&request.deck).map_err(|err| err.to_string())?;
     let mut ids = HashSet::new();
+    let mut symbols = HashSet::new();
     for entry in &deck.entries {
         if !language::identifier(&entry.id) || !ids.insert(&entry.id) {
             return Err(format!(
@@ -262,6 +264,17 @@ fn compile_check(
             "definition" | "theorem" | "proposition"
         ) {
             return Err(format!("Unknown entry kind: {}", entry.kind));
+        }
+        if let Some(symbol) = &entry.symbol
+            && (entry.kind != "definition"
+                || !language::identifier(symbol)
+                || !symbol
+                    .as_bytes()
+                    .first()
+                    .is_some_and(u8::is_ascii_uppercase)
+                || !symbols.insert(symbol))
+        {
+            return Err(format!("Invalid or repeated mathematical symbol: {symbol}"));
         }
     }
     let index = deck
@@ -304,6 +317,9 @@ fn compile_check(
                 &format!("{declaration} {lean_name} {signature} := ({value})"),
                 None,
             );
+            if let Some(symbol) = &entry.symbol {
+                program.push(&format!("local notation \"{symbol}\" => {lean_name}"), None);
+            }
             available.insert(
                 entry.id.clone(),
                 language::Reference {
@@ -413,5 +429,49 @@ fn gather_dependencies(
             let proof = entry.proof_for(proofs);
             gather_dependencies(proof, &earlier[..i], proofs, needed);
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn named_evidence_leaves_sibling_goals_open() {
+        if !std::process::Command::new(runtime::lean_executable("lean"))
+            .arg("--version")
+            .output()
+            .is_ok_and(|output| output.status.success())
+        {
+            return;
+        }
+        let request = CheckRequest {
+            deck: r#"
+[[entries]]
+id = "identity"
+kind = "theorem"
+variables = [{ id = "P", type = "Prop" }]
+goal = "P → P"
+proof = "Introduce hypothesis.\nUse [hypothesis]."
+library = true
+
+[[entries]]
+id = "paired"
+kind = "theorem"
+variables = [{ id = "P", type = "Prop" }]
+hypotheses = [{ id = "evidence", type = "P" }]
+goal = "P ∧ P"
+"#
+            .into(),
+            active: "paired".into(),
+            proof: "Split.\nApply [identity] using [evidence].".into(),
+            proofs: HashMap::new(),
+            use_model: false,
+            trace_steps: true,
+            live_goals: true,
+        };
+        let result = check_warm(&request);
+        assert_eq!(result.status, "open", "{:?}", result.diagnostics);
+        assert_eq!(result.steps.last().unwrap().after.len(), 1);
     }
 }

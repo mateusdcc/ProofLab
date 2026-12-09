@@ -5,7 +5,7 @@ import {
   ArrowDown, ArrowRight, BookOpen, BookText, Braces, Check, CircleCheck, ChevronDown, ChevronRight, CircleAlert, CircleHelp,
   FolderOpen, Layers3, ListTree, Moon, PanelLeft, Play, Search, Settings2, Sparkles, Store, Sun, Target, X,
 } from "lucide-react"
-import { checkProof, completeArguments, naturalNumbersDeck, openDeckSource, previousFoundationsKey, starterDeck, stored, type CheckResult, type Deck, type Entry, type Proofs } from "./deck"
+import { bundledDecks, checkProof, completeArguments, naturalNumbersDeck, openDeckSource, previousFoundationsKey, starterDeck, stored, topologyDeck, type CheckResult, type Deck, type Entry, type Proofs } from "./deck"
 import { MathFormula } from "./components/MathFormula"
 import ProofEditor, { type EditorApi } from "./components/ProofEditor"
 import { inspectorScrollContainer, Problems, ProofView } from "./components/ProofPanels"
@@ -60,7 +60,8 @@ type SavedDeck = { source: string; filename: string; bundled?: string; bookId?: 
 
 function initialDeck(): ReadingDeck {
   const saved = stored<SavedDeck | null>("prooflab.deck", null)
-  if (saved?.bundled === naturalNumbersDeck.key) return naturalNumbersDeck
+  const bundled = bundledDecks.find((deck) => deck.key === saved?.bundled)
+  if (bundled) return bundled
   try {
     if (saved?.bookId) return composeBook(loadBookLibrary(), saved.bookId)
     return saved ? openDeckSource(saved.source, saved.filename) : starterDeck
@@ -186,7 +187,7 @@ function App() {
   const scopedDeck = useMemo(() => owner && owner !== deck.book?.id ? composeBook(bookLibrary, owner) : deck, [bookLibrary, deck, owner])
   const scopedPosition = scopedDeck.entries.findIndex((item) => item.id === entry.id)
   const scopedEntry = scopedDeck.entries[scopedPosition] ?? entry
-  const needsRuntime = native && scopedDeck.book?.runtime === "mathlib"
+  const needsRuntime = native && scopedDeck.runtime === "mathlib"
   const canCheck = !needsRuntime || runtimeStatus === "ready"
   const marketplaceOpen = activeTab === "marketplace"
   const documentationOpen = activeTab === "documentation"
@@ -510,9 +511,10 @@ function App() {
     setPalette(null)
     setNotice("")
     try {
+      const bundled = bundledDecks.some((deck) => deck.key === opened.key)
       localStorage.setItem("prooflab.deck", JSON.stringify({
-        source: opened.book ? "" : opened.source, filename: opened.filename, bookId: opened.book?.id,
-        bundled: opened.key === naturalNumbersDeck.key ? opened.key : undefined,
+        source: opened.book || bundled ? "" : opened.source, filename: opened.filename, bookId: opened.book?.id,
+        bundled: bundled ? opened.key : undefined,
       }))
     }
     catch { setNotice("The deck is open for this session. Local storage is full or unavailable.") }
@@ -522,7 +524,7 @@ function App() {
     try {
       const opened = openDeckSource(text, filename)
       switchDeck(opened)
-      if (![starterDeck.key, naturalNumbersDeck.key].includes(opened.key)) {
+      if (!bundledDecks.some((deck) => deck.key === opened.key)) {
         setRecentImport(opened)
         localStorage.setItem("prooflab.recent-import", JSON.stringify({ source: opened.source, filename: opened.filename }))
       }
@@ -562,9 +564,9 @@ function App() {
   }
 
   function switchBook(value: string) {
+    const bundled = bundledDecks.find((deck) => deck.key === value)
     if (value.startsWith("book:")) openBook(value.slice(5))
-    else if (value === starterDeck.key) loadBundledDeck(starterDeck)
-    else if (value === naturalNumbersDeck.key) loadBundledDeck(naturalNumbersDeck)
+    else if (bundled) loadBundledDeck(bundled)
     else if (recentImport?.key === value) switchDeck(recentImport)
   }
 
@@ -882,6 +884,7 @@ function App() {
         <CommandItem keywords={["docs", "help", "reference", "keywords"]} onSelect={() => setPalette("docs")}><BookOpen size={16} /> ProofScript documentation</CommandItem>
         <CommandItem disabled={isDefinition || activeTab !== "proof"} onSelect={() => setPalette("language")}><Braces size={16} /> Insert proof step</CommandItem>
         <CommandItem keywords={["learn", "tutorial", "academy"]} onSelect={() => loadBundledDeck(naturalNumbersDeck)}><BookOpen size={16} /> Open Natural Numbers deck</CommandItem>
+        <CommandItem keywords={["book", "sets", "continuity", "topological"]} onSelect={() => loadBundledDeck(topologyDeck)}><BookOpen size={16} /> Open Point-set topology</CommandItem>
         <CommandItem onSelect={() => loadBundledDeck(starterDeck)}><BookOpen size={16} /> Open Foundations sample deck</CommandItem>
         {next && <CommandItem onSelect={() => select(next)}><ArrowDown size={16} /> Go to next proposition</CommandItem>}
       </CommandGroup>}

@@ -10,6 +10,23 @@ use std::sync::LazyLock;
 static REFERENCE_SLOT: LazyLock<Regex> = LazyLock::new(|| {
     Regex::new(r"(?i)(?:^\s*(from|use|exact|apply|rewrite|unfold|cases on|take|chain)\s+|\]\s+(with|in)\s+|,\s+)(\[?[A-Za-z0-9_]*)$").unwrap()
 });
+static EVIDENCE_SLOT: LazyLock<Regex> = LazyLock::new(|| {
+    Regex::new(r"(?i)^\s*apply\s+\[[A-Za-z]\w*\](?:\s+with\s+.+?)?\s+using\s+(?:(?:\[[A-Za-z]\w*\]),\s*)*(\[?[A-Za-z0-9_]*)$").unwrap()
+});
+
+pub(crate) fn evidence_completion(before: &str, locals: &[Binder]) -> Option<ArgumentCompletion> {
+    let slot = EVIDENCE_SLOT.captures(before)?.get(1)?;
+    let prefix = slot.as_str().trim_start_matches('[');
+    let cited = &before[..slot.start()];
+    let items = locals
+        .iter()
+        .filter(|local| local.id.starts_with(prefix) && !cited.contains(&format!("[{}]", local.id)))
+        .take(32)
+        .map(|local| item(&format!("[{}]", local.id), &local.ty))
+        .collect();
+    Some(completions(before, slot.start(), items))
+}
+
 pub(crate) fn case_completion(
     request: &ArgumentRequest,
     names: &[String],
@@ -126,6 +143,12 @@ pub(crate) fn contextual_steps(
                 "Prove nonnegativity of an integer square",
             ),
             ("decide", true, "Evaluate a decidable proposition"),
+            ("truth", target == "True", "Prove the proposition True"),
+            (
+                "excluded middle",
+                rules::printed_shape(target) == "or",
+                "Prove a statement or its negation",
+            ),
             (
                 "linear arithmetic",
                 runtime == Runtime::Mathlib,

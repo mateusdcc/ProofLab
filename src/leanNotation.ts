@@ -1,7 +1,7 @@
 import builtin from "../kernel/src/latex.json"
 import type { Deck } from "./deck"
 
-type Template = { arity: number; tex: string; infix?: boolean }
+type Template = { arity: number; tex: string; infix?: boolean; lean?: string }
 export type MathNotation = Readonly<Record<string, Template>>
 const symbols: Readonly<Record<string, string>> = {
   ...builtin.symbols,
@@ -16,7 +16,9 @@ export function deckNotation(deck: Deck): MathNotation {
     if (entry.kind !== "definition" || !entry.notation) continue
     const slots = new Set(entry.notation.match(/\$[1-8]\b/g))
     if (!slots.size || Array.from({ length: slots.size }, (_, i) => "$" + (i + 1)).some((slot) => !slots.has(slot))) continue
-    definitions["prooflab_" + entry.id] = { arity: slots.size, tex: entry.notation, infix: true }
+    const lean = "prooflab_" + entry.id
+    definitions[lean] = { arity: slots.size, tex: entry.notation, infix: true }
+    if (entry.symbol) definitions[entry.symbol] = { ...definitions[lean], lean }
   }
   return definitions
 }
@@ -76,7 +78,7 @@ export function formatLeanMath(text: string, notation: MathNotation = functions,
         next = arg.end
       }
       if (args.length === template.arity) {
-        const name = tokens.slice(start, next).join(" ")
+        const name = [template.lean ?? token, ...tokens.slice(start + 1, next)].join(" ")
         const tex = annotate(name, instantiate(template, args))
         return withSuccessors({ tex, end: next, infix: template.infix }, end)
       }

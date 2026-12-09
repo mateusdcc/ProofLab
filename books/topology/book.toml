@@ -1,0 +1,618 @@
+title = "Point-set topology"
+runtime = "mathlib"
+
+[[entries]]
+id = "topology_whole"
+kind = "definition"
+title = "The whole set"
+section = "1 · Sets and functions"
+symbol = "Whole"
+signature = "(X : Type) : Set X"
+value = "{_x | True}"
+notation = "\\operatorname{Whole}($1)"
+statement = "x ∈ Whole X ↔ True"
+guidance = '''
+A subset of X is a condition on points of X. The whole set uses the condition that is always true. `By truth.` proves that condition.
+'''
+
+[[entries]]
+id = "topology_big_union"
+kind = "definition"
+title = "Union of a family"
+section = "1 · Sets and functions"
+symbol = "BigUnion"
+signature = "{X : Type} (F : Set (Set X)) : Set X"
+value = "{x | ∃ U : Set X, U ∈ F ∧ x ∈ U}"
+notation = "\\bigcup $1"
+statement = "x ∈ BigUnion F ↔ ∃ U, U ∈ F ∧ x ∈ U"
+guidance = '''
+Distinguish the levels. A point belongs to a member U, and that member belongs to the family F. To build membership in the union, choose the member U as a witness and prove both facts.
+'''
+
+[[entries]]
+id = "topology_complement"
+kind = "definition"
+title = "Complement inside the ambient set"
+section = "1 · Sets and functions"
+symbol = "Complement"
+signature = "{X : Type} (A : Set X) : Set X"
+value = "{x | x ∉ A}"
+notation = "$1^{\\complement}"
+statement = "x ∈ Complement A ↔ x ∉ A"
+guidance = '''
+The ambient set stays fixed. To prove membership in the complement, assume membership in A and derive a contradiction.
+'''
+
+[[entries]]
+id = "topology_preimage"
+kind = "definition"
+title = "Preimage of a set"
+section = "1 · Sets and functions"
+symbol = "Preimage"
+signature = "{X Y : Type} (f : X → Y) (U : Set Y) : Set X"
+value = "{x | f x ∈ U}"
+notation = "$1^{-1}($2)"
+statement = "x ∈ Preimage f U ↔ f x ∈ U"
+guidance = '''
+A preimage tests the image of a point. It is defined for every function, including a constant function.
+'''
+
+[[entries]]
+id = "topology_image"
+kind = "definition"
+title = "Image of a set"
+section = "1 · Sets and functions"
+symbol = "Image"
+signature = "{X Y : Type} (f : X → Y) (U : Set X) : Set Y"
+value = "{y | ∃ x : X, x ∈ U ∧ f x = y}"
+notation = "$1[$2]"
+statement = "y ∈ Image f U ↔ ∃ x, x ∈ U ∧ f x = y"
+guidance = '''
+An image membership has a witness in the domain. The witness need not be unique. This definition also works when points are themselves sets.
+'''
+
+[[entries]]
+id = "topology_intersection_swap"
+kind = "theorem"
+title = "Read equality point by point"
+section = "1 · Sets and functions"
+variables = [{ id = "X", type = "Type" }, { id = "A", type = "Set X" }, { id = "B", type = "Set X" }]
+hypotheses = []
+goal = "A ∩ B = B ∩ A"
+statement = "A ∩ B = B ∩ A"
+guidance = '''
+Extensionality turns set equality into an equivalence for an arbitrary point. Each direction unpacks two memberships and rebuilds the pair in the opposite order.
+'''
+worked = true
+proof = '''
+Extensionally as x.
+Split.
+Case forward:
+  Introduce member.
+  Take [member] apart as inA, inB.
+  Split.
+  Use [inB].
+  Use [inA].
+Case backward:
+  Introduce member.
+  Take [member] apart as inB, inA.
+  Split.
+  Use [inA].
+  Use [inB].
+'''
+
+[[entries]]
+id = "topology_absorption"
+kind = "theorem"
+title = "Absorb a union"
+section = "1 · Sets and functions"
+variables = [{ id = "X", type = "Type" }, { id = "A", type = "Set X" }, { id = "B", type = "Set X" }]
+hypotheses = []
+goal = "A ∩ (A ∪ B) = A"
+statement = "A ∩ (A ∪ B) = A"
+guidance = '''
+Work pointwise. In the reverse direction, membership in A has two different jobs. Reuse it once for the intersection and once to choose a side of the union.
+'''
+
+[[entries]]
+id = "topology_complement_union"
+kind = "theorem"
+title = "Turn a complement of a union into two exclusions"
+section = "1 · Sets and functions"
+variables = [{ id = "X", type = "Type" }, { id = "A", type = "Set X" }, { id = "B", type = "Set X" }]
+hypotheses = []
+goal = "Complement (A ∪ B) = Complement A ∩ Complement B"
+statement = "Complement (A ∪ B) = Complement A ∩ Complement B"
+guidance = '''
+In each direction, decide which assumptions you need to introduce before reaching a contradiction. In the reverse direction, a point in the union offers two cases, and each case contradicts a different exclusion.
+'''
+
+[[entries]]
+id = "topology_union_least"
+kind = "theorem"
+title = "Bound the union of a family"
+section = "1 · Sets and functions"
+variables = [{ id = "X", type = "Type" }, { id = "F", type = "Set (Set X)" }, { id = "V", type = "Set X" }]
+hypotheses = [{ id = "bounds", type = "∀ U : Set X, U ∈ F → U ⊆ V" }]
+goal = "BigUnion F ⊆ V"
+statement = "(∀ U ∈ F, U ⊆ V) → BigUnion F ⊆ V"
+guidance = '''
+Pick a point of the union and recover a member of the family that contains it. Specialize the bound at that member. The bound consumes both a family membership and a point membership.
+'''
+
+[[entries]]
+id = "topology_preimage_intersection"
+kind = "theorem"
+title = "Preimage preserves intersections"
+section = "1 · Sets and functions"
+variables = [{ id = "X", type = "Type" }, { id = "Y", type = "Type" }, { id = "f", type = "X → Y" }, { id = "U", type = "Set Y" }, { id = "V", type = "Set Y" }]
+hypotheses = []
+goal = "Preimage f (U ∩ V) = Preimage f U ∩ Preimage f V"
+statement = "Preimage f (U ∩ V) = Preimage f U ∩ Preimage f V"
+guidance = '''
+Follow a point through f. Both sides express two facts about the same image point, so after extensionality the two implications each reuse a single hypothesis.
+'''
+library = true
+proof = '''
+Extensionally as x.
+Split.
+Case forward:
+  Introduce member.
+  Use [member].
+Case backward:
+  Introduce member.
+  Use [member].
+'''
+usage = "Rewrite [topology_preimage_intersection] with (X), (Y), (f), (U), (V)."
+
+[[entries]]
+id = "topology_preimage_union"
+kind = "theorem"
+title = "Preimage preserves arbitrary unions"
+section = "1 · Sets and functions"
+variables = [{ id = "X", type = "Type" }, { id = "Y", type = "Type" }, { id = "f", type = "X → Y" }, { id = "F", type = "Set (Set Y)" }]
+hypotheses = []
+goal = "Preimage f (BigUnion F) = BigUnion (Image (λ U ↦ Preimage f U) F)"
+statement = "Preimage f (BigUnion F) = BigUnion (Image (λ U ↦ Preimage f U) F)"
+guidance = '''
+Follow a point in each direction. The family on the right consists of preimages of members of F. The forward direction chooses a preimage as a set witness. The reverse direction unpacks where a set in the image family came from.
+'''
+
+[[entries]]
+id = "topology_on"
+kind = "definition"
+title = "The axioms of a topology"
+section = "2 · Topologies and open sets"
+symbol = "TopologyOn"
+signature = "{X : Type} (T : Set (Set X)) : Prop"
+value = "(∅ ∈ T ∧ Whole X ∈ T) ∧ (∀ U V : Set X, U ∈ T → V ∈ T → U ∩ V ∈ T) ∧ (∀ F : Set (Set X), (∀ U : Set X, U ∈ F → U ∈ T) → BigUnion F ∈ T)"
+notation = "\\operatorname{TopologyOn}($1)"
+statement = "TopologyOn T ↔ empty and whole are open, binary intersections are open, and arbitrary unions are open"
+guidance = '''
+A topology is a family T of subsets of X satisfying these three conditions. An open set is a member of T. Finite intersections follow from binary intersections and the whole set. Arbitrary unions include the empty family. The named rules in this chapter are derived from these axioms.
+'''
+
+[[entries]]
+id = "topology_open_empty"
+kind = "theorem"
+title = "The empty set is open"
+section = "2 · Topologies and open sets"
+variables = [{ id = "X", type = "Type" }, { id = "T", type = "Set (Set X)" }]
+hypotheses = [{ id = "top", type = "TopologyOn T" }]
+parameter_docs = { T = "The family of open subsets of X.", top = "The proof that T satisfies the topology axioms." }
+goal = "∅ ∈ T"
+statement = "TopologyOn T → ∅ ∈ T"
+guidance = '''
+Read the first field of the topology axioms. It contains both boundary sets.
+'''
+library = true
+proof = '''
+Unfold [topology_on] in [top].
+Take [top] apart as boundaries, stability.
+Take [boundaries] apart as empty, whole.
+Use [empty].
+'''
+usage = "Apply [topology_open_empty] using [top]."
+
+[[entries]]
+id = "topology_open_whole"
+kind = "theorem"
+title = "The whole set is open"
+section = "2 · Topologies and open sets"
+variables = [{ id = "X", type = "Type" }, { id = "T", type = "Set (Set X)" }]
+hypotheses = [{ id = "top", type = "TopologyOn T" }]
+parameter_docs = { T = "The family of open subsets of X.", top = "The proof that T satisfies the topology axioms." }
+goal = "Whole X ∈ T"
+statement = "TopologyOn T → Whole X ∈ T"
+guidance = '''
+Read the other half of the boundary condition.
+'''
+library = true
+proof = '''
+Unfold [topology_on] in [top].
+Take [top] apart as boundaries, stability.
+Take [boundaries] apart as empty, whole.
+Use [whole].
+'''
+usage = "Apply [topology_open_whole] using [top]."
+
+[[entries]]
+id = "topology_open_intersection"
+kind = "theorem"
+title = "Intersect two open sets"
+section = "2 · Topologies and open sets"
+variables = [{ id = "X", type = "Type" }, { id = "T", type = "Set (Set X)" }, { id = "U", type = "Set X" }, { id = "V", type = "Set X" }]
+hypotheses = [{ id = "top", type = "TopologyOn T" }, { id = "openU", type = "U ∈ T" }, { id = "openV", type = "V ∈ T" }]
+parameter_docs = { T = "The family of open subsets of X.", U = "The first open set.", V = "The second open set.", top = "The topology axioms for T.", openU = "A proof that U is open.", openV = "A proof that V is open." }
+goal = "U ∩ V ∈ T"
+statement = "TopologyOn T ∧ U ∈ T ∧ V ∈ T → U ∩ V ∈ T"
+guidance = '''
+Binary intersection closure is a function of two sets and their openness proofs. Specialize it and pass the two proofs.
+'''
+library = true
+proof = '''
+Unfold [topology_on] in [top].
+Take [top] apart as boundaries, stability.
+Take [stability] apart as intersection, union.
+Use [intersection] with (U), (V), (openU), (openV).
+'''
+usage = "Apply [topology_open_intersection] using [top], [openU], [openV]."
+
+[[entries]]
+id = "topology_open_union"
+kind = "theorem"
+title = "Take an arbitrary union of open sets"
+section = "2 · Topologies and open sets"
+variables = [{ id = "X", type = "Type" }, { id = "T", type = "Set (Set X)" }, { id = "F", type = "Set (Set X)" }]
+hypotheses = [{ id = "top", type = "TopologyOn T" }, { id = "membersOpen", type = "∀ U : Set X, U ∈ F → U ∈ T" }]
+parameter_docs = { T = "The topology on X.", F = "The family of sets being joined.", top = "The topology axioms for T.", membersOpen = "A proof that each set in F belongs to T." }
+goal = "BigUnion F ∈ T"
+statement = "TopologyOn T ∧ (∀ U ∈ F, U ∈ T) → BigUnion F ∈ T"
+guidance = '''
+This axiom applies to a family with any number of members. Its premise is a proof of openness for an arbitrary member of F.
+'''
+library = true
+proof = '''
+Unfold [topology_on] in [top].
+Take [top] apart as boundaries, stability.
+Take [stability] apart as intersection, union.
+Use [union] with (F), (membersOpen).
+'''
+usage = "Apply [topology_open_union] using [top], [membersOpen]."
+
+[[entries]]
+id = "topology_discrete"
+kind = "definition"
+title = "The discrete family"
+section = "2 · Topologies and open sets"
+symbol = "Discrete"
+signature = "(X : Type) : Set (Set X)"
+value = "{_U | True}"
+notation = "\\operatorname{Discrete}($1)"
+statement = "U ∈ Discrete X ↔ True"
+guidance = '''
+Every subset is a candidate open set. The family still needs to satisfy the axioms before it counts as a topology.
+'''
+
+[[entries]]
+id = "topology_discrete_is_topology"
+kind = "theorem"
+title = "Build a topology with the largest family"
+section = "2 · Topologies and open sets"
+variables = [{ id = "X", type = "Type" }]
+hypotheses = []
+goal = "TopologyOn (Discrete X)"
+statement = "TopologyOn (Discrete X)"
+guidance = '''
+Prove all the axioms for the same family. One shape of goal repeats after introducing each axiom's parameters.
+'''
+
+[[entries]]
+id = "topology_meet"
+kind = "definition"
+title = "Intersection of a family of topologies"
+section = "2 · Topologies and open sets"
+symbol = "MeetTopologies"
+signature = "{X : Type} (C : Set (Set (Set X))) : Set (Set X)"
+value = "{U | ∀ T : Set (Set X), T ∈ C → U ∈ T}"
+notation = "\\operatorname{MeetTopologies}($1)"
+statement = "U ∈ MeetTopologies C ↔ ∀ T ∈ C, U ∈ T"
+guidance = '''
+A set is open in the intersection when it is open in every member topology. If C has no members, the condition is vacuous and every set is open.
+'''
+
+[[entries]]
+id = "topology_meet_is_topology"
+kind = "theorem"
+title = "Intersect any collection of topologies"
+section = "2 · Topologies and open sets"
+variables = [{ id = "X", type = "Type" }, { id = "C", type = "Set (Set (Set X))" }]
+hypotheses = [{ id = "each", type = "∀ T : Set (Set X), T ∈ C → TopologyOn T" }]
+goal = "TopologyOn (MeetTopologies C)"
+statement = "(∀ T ∈ C, TopologyOn T) → TopologyOn (MeetTopologies C)"
+guidance = '''
+For each axiom, pick one topology from C and work inside it. The union case has two independent families in view: C contains topologies, and F contains sets. Specialize the assumption about each member of F at your chosen topology.
+'''
+
+[[entries]]
+id = "topology_interior"
+kind = "definition"
+title = "Interior by open neighborhoods"
+section = "3 · Interior, closed sets, and closure"
+symbol = "InteriorIn"
+signature = "{X : Type} (T : Set (Set X)) (A : Set X) : Set X"
+value = "{x | ∃ U : Set X, U ∈ T ∧ U ⊆ A ∧ x ∈ U}"
+notation = "\\operatorname{Int}_{$1}($2)"
+statement = "x ∈ InteriorIn T A ↔ ∃ U, U ∈ T ∧ U ⊆ A ∧ x ∈ U"
+guidance = '''
+An interior point has an open neighborhood contained in A. Different points may use different neighborhoods. Think of openness of the entire interior as a separate fact to prove.
+'''
+
+[[entries]]
+id = "topology_interior_subset"
+kind = "theorem"
+title = "An interior point stays in the set"
+section = "3 · Interior, closed sets, and closure"
+variables = [{ id = "X", type = "Type" }, { id = "T", type = "Set (Set X)" }, { id = "A", type = "Set X" }]
+hypotheses = []
+goal = "InteriorIn T A ⊆ A"
+statement = "InteriorIn T A ⊆ A"
+guidance = '''
+The open neighborhood is a route from the point back into A. Its openness has already done its job by certifying that it is an admissible witness.
+'''
+worked = true
+proof = '''
+Introduce x.
+Introduce inside.
+Take [inside] apart as U, evidence.
+Take [evidence] apart as openU, more.
+Take [more] apart as contained, inU.
+Apply [contained] using [inU].
+'''
+
+[[entries]]
+id = "topology_interior_open"
+kind = "theorem"
+title = "Find the family that makes the interior open"
+section = "3 · Interior, closed sets, and closure"
+variables = [{ id = "X", type = "Type" }, { id = "T", type = "Set (Set X)" }, { id = "A", type = "Set X" }]
+hypotheses = [{ id = "top", type = "TopologyOn T" }]
+goal = "InteriorIn T A ∈ T"
+statement = "TopologyOn T → InteriorIn T A ∈ T"
+guidance = '''
+Open neighborhoods can be reunited into a single open set. Define a local family of the open sets contained in A and compare its union with the pointwise definition. The two descriptions arrange the same witnesses and memberships differently.
+'''
+
+[[entries]]
+id = "topology_interior_idempotent"
+kind = "theorem"
+title = "Taking the interior twice"
+section = "3 · Interior, closed sets, and closure"
+variables = [{ id = "X", type = "Type" }, { id = "T", type = "Set (Set X)" }, { id = "A", type = "Set X" }]
+hypotheses = [{ id = "top", type = "TopologyOn T" }]
+goal = "InteriorIn T (InteriorIn T A) = InteriorIn T A"
+statement = "TopologyOn T → InteriorIn T (InteriorIn T A) = InteriorIn T A"
+guidance = '''
+The forward direction uses the fact that an interior is contained in its ambient set. For the reverse direction, choose one neighborhood that works for every point of the inner interior. Its openness is the result of the previous exercise.
+'''
+
+[[entries]]
+id = "topology_closed"
+kind = "definition"
+title = "Closed sets"
+section = "3 · Interior, closed sets, and closure"
+symbol = "ClosedIn"
+signature = "{X : Type} (T : Set (Set X)) (A : Set X) : Prop"
+value = "Complement A ∈ T"
+notation = "\\operatorname{ClosedIn}($1,$2)"
+statement = "ClosedIn T A ↔ Complement A ∈ T"
+guidance = '''
+A set is closed when its complement is open. Openness and closedness are separate properties. A set can satisfy both.
+'''
+
+[[entries]]
+id = "topology_closed_intersection"
+kind = "theorem"
+title = "Intersect two closed sets"
+section = "3 · Interior, closed sets, and closure"
+variables = [{ id = "X", type = "Type" }, { id = "T", type = "Set (Set X)" }, { id = "A", type = "Set X" }, { id = "B", type = "Set X" }]
+hypotheses = [{ id = "top", type = "TopologyOn T" }, { id = "closedA", type = "ClosedIn T A" }, { id = "closedB", type = "ClosedIn T B" }]
+goal = "ClosedIn T (A ∩ B)"
+statement = "TopologyOn T ∧ ClosedIn T A ∧ ClosedIn T B → ClosedIn T (A ∩ B)"
+guidance = '''
+Turn the target into an openness problem. To use the arbitrary-union rule, define a family with the two complements as members. The complementary pointwise equality also needs one genuine case distinction: is the point in A? If it is, what does exclusion from the intersection say about B?
+'''
+
+[[entries]]
+id = "topology_closure"
+kind = "definition"
+title = "Closure by closed supersets"
+section = "3 · Interior, closed sets, and closure"
+symbol = "ClosureIn"
+signature = "{X : Type} (T : Set (Set X)) (A : Set X) : Set X"
+value = "{x | ∀ C : Set X, ClosedIn T C → A ⊆ C → x ∈ C}"
+notation = "\\operatorname{Cl}_{$1}($2)"
+statement = "x ∈ ClosureIn T A ↔ ∀ closed C containing A, x ∈ C"
+guidance = '''
+To prove membership, pick an arbitrary closed superset and show the point belongs to it. To use membership, supply the particular closed superset you care about.
+'''
+
+[[entries]]
+id = "topology_closure_contains"
+kind = "theorem"
+title = "Every point of a set is in its closure"
+section = "3 · Interior, closed sets, and closure"
+variables = [{ id = "X", type = "Type" }, { id = "T", type = "Set (Set X)" }, { id = "A", type = "Set X" }]
+hypotheses = []
+goal = "A ⊆ ClosureIn T A"
+statement = "A ⊆ ClosureIn T A"
+guidance = '''
+A point already in A lies in each superset of A. Being closed constrains the sets you test, but the final membership follows from containment.
+'''
+
+[[entries]]
+id = "topology_closure_monotone"
+kind = "theorem"
+title = "Larger sets have larger closures"
+section = "3 · Interior, closed sets, and closure"
+variables = [{ id = "X", type = "Type" }, { id = "T", type = "Set (Set X)" }, { id = "A", type = "Set X" }, { id = "B", type = "Set X" }]
+hypotheses = [{ id = "inclusion", type = "A ⊆ B" }]
+goal = "ClosureIn T A ⊆ ClosureIn T B"
+statement = "A ⊆ B → ClosureIn T A ⊆ ClosureIn T B"
+guidance = '''
+Choose a closed set containing B. Figure out why it is also among the closed sets tested by membership in the closure of A. Name that fact before applying the original membership.
+'''
+
+[[entries]]
+id = "topology_closed_own_closure"
+kind = "theorem"
+title = "A closed set equals its closure"
+section = "3 · Interior, closed sets, and closure"
+variables = [{ id = "X", type = "Type" }, { id = "T", type = "Set (Set X)" }, { id = "A", type = "Set X" }]
+hypotheses = [{ id = "closedA", type = "ClosedIn T A" }]
+goal = "ClosureIn T A = A"
+statement = "ClosedIn T A → ClosureIn T A = A"
+guidance = '''
+For the difficult inclusion, which closed superset gives exactly the membership you want? Use `[topology_closure_contains]` for the other direction.
+'''
+
+[[entries]]
+id = "topology_continuous"
+kind = "definition"
+title = "Continuous functions"
+section = "4 · Continuity"
+symbol = "ContinuousBetween"
+signature = "{X Y : Type} (T : Set (Set X)) (S : Set (Set Y)) (f : X → Y) : Prop"
+value = "∀ U : Set Y, U ∈ S → Preimage f U ∈ T"
+notation = "\\operatorname{Continuous}($1,$2,$3)"
+statement = "ContinuousBetween T S f ↔ ∀ U ∈ S, Preimage f U ∈ T"
+guidance = '''
+Continuity is phrased using open sets in the codomain and their preimages in the domain. Keep track of where each open set lives. This definition makes sense as a condition on two families and a function, and becomes topological continuity when both families are topologies.
+'''
+
+[[entries]]
+id = "topology_continuous_identity"
+kind = "theorem"
+title = "The identity is continuous"
+section = "4 · Continuity"
+variables = [{ id = "X", type = "Type" }, { id = "T", type = "Set (Set X)" }]
+hypotheses = []
+goal = "ContinuousBetween T T (λ x : X ↦ x)"
+statement = "ContinuousBetween T T (λ x : X ↦ x)"
+guidance = '''
+Unfold continuity once. Track the open set through the identity preimage, then use Change goal to show the simpler membership explicitly.
+'''
+worked = true
+proof = '''
+Unfold [topology_continuous].
+Introduce U.
+Introduce openU.
+Change goal to U ∈ T.
+Use [openU].
+'''
+
+[[entries]]
+id = "topology_continuous_composition"
+kind = "theorem"
+title = "Compose two continuous functions"
+section = "4 · Continuity"
+variables = [{ id = "X", type = "Type" }, { id = "Y", type = "Type" }, { id = "Z", type = "Type" }, { id = "T", type = "Set (Set X)" }, { id = "S", type = "Set (Set Y)" }, { id = "R", type = "Set (Set Z)" }, { id = "f", type = "X → Y" }, { id = "g", type = "Y → Z" }]
+hypotheses = [{ id = "continuousF", type = "ContinuousBetween T S f" }, { id = "continuousG", type = "ContinuousBetween S R g" }]
+goal = "ContinuousBetween T R (λ x ↦ g (f x))"
+statement = "ContinuousBetween T S f ∧ ContinuousBetween S R g → ContinuousBetween T R (λ x ↦ g (f x))"
+guidance = '''
+Walk backwards from the codomain. The first preimage lives in Y and the second in X. Name the open set you get in Y, then expose the two preimages with Change goal to. The lambda simply describes what the composite does at a point.
+'''
+
+[[entries]]
+id = "topology_continuous_closed_preimage"
+kind = "theorem"
+title = "Continuous maps pull back closed sets"
+section = "4 · Continuity"
+variables = [{ id = "X", type = "Type" }, { id = "Y", type = "Type" }, { id = "f", type = "X → Y" }, { id = "T", type = "Set (Set X)" }, { id = "S", type = "Set (Set Y)" }, { id = "C", type = "Set Y" }]
+hypotheses = [{ id = "continuous", type = "ContinuousBetween T S f" }, { id = "closedC", type = "ClosedIn S C" }]
+goal = "ClosedIn T (Preimage f C)"
+statement = "ContinuousBetween T S f ∧ ClosedIn S C → ClosedIn T (Preimage f C)"
+guidance = '''
+Switch to complements. Before applying continuity, check whether a point outside the preimage is the same as a point whose image lies in the complement. You can write that conversion explicitly with Change goal to.
+'''
+
+[[entries]]
+id = "topology_prefix_intersection"
+kind = "definition"
+title = "Intersection of the first n sets"
+section = "5 · Building new topologies"
+symbol = "PrefixIntersection"
+signature = "{X : Type} (U : Nat → Set X) (n : Nat) : Set X"
+value = "{x | ∀ k : Nat, k < n → x ∈ U k}"
+notation = "\\operatorname{PrefixIntersection}($1,$2)"
+statement = "x ∈ PrefixIntersection U n ↔ ∀ k < n, x ∈ U k"
+guidance = '''
+The empty prefix is the whole set. At a successor, compare an index below n + 1 with n. The logical definition lets you prove the two computation rules without a recursive implementation.
+'''
+
+[[entries]]
+id = "topology_prefix_successor"
+kind = "theorem"
+title = "Separate the final set from a finite intersection"
+section = "5 · Building new topologies"
+variables = [{ id = "X", type = "Type" }, { id = "U", type = "Nat → Set X" }, { id = "n", type = "Nat" }]
+hypotheses = []
+goal = "PrefixIntersection U (n + 1) = PrefixIntersection U n ∩ U n"
+statement = "PrefixIntersection U (n + 1) = PrefixIntersection U n ∩ U n"
+guidance = '''
+Use extensionality. The two directions exercise different uses of an index: weakening its bound, and splitting it into a strictly earlier index or the final one. Integer arithmetic can handle these bounds once you state them.
+'''
+
+[[entries]]
+id = "topology_finite_intersection"
+kind = "theorem"
+title = "Finite intersections of open sets are open"
+section = "5 · Building new topologies"
+variables = [{ id = "X", type = "Type" }, { id = "T", type = "Set (Set X)" }, { id = "U", type = "Nat → Set X" }, { id = "n", type = "Nat" }]
+hypotheses = [{ id = "top", type = "TopologyOn T" }, { id = "each", type = "∀ k : Nat, U k ∈ T" }]
+goal = "PrefixIntersection U n ∈ T"
+statement = "TopologyOn T ∧ (∀ k, U k ∈ T) → PrefixIntersection U n ∈ T"
+guidance = '''
+Induct on the length. Build the zero-case equality by asking what membership in an empty list of conditions means. In the successor case, the previous exercise separates the earlier intersection from one new open set.
+'''
+
+[[entries]]
+id = "topology_pullback"
+kind = "definition"
+title = "Pull a topology back along a function"
+section = "5 · Building new topologies"
+symbol = "Pullback"
+signature = "{X Y : Type} (f : X → Y) (S : Set (Set Y)) : Set (Set X)"
+value = "{U | ∃ V : Set Y, V ∈ S ∧ U = Preimage f V}"
+notation = "\\operatorname{Pullback}($1,$2)"
+statement = "U ∈ Pullback f S ↔ ∃ V ∈ S, U = Preimage f V"
+guidance = '''
+The candidate opens on X are precisely preimages of opens from Y. A witness belongs to Y even though the membership you prove concerns a set in X.
+'''
+
+[[entries]]
+id = "topology_pullback_is_topology"
+kind = "theorem"
+title = "Prove the pullback is a topology"
+section = "5 · Building new topologies"
+variables = [{ id = "X", type = "Type" }, { id = "Y", type = "Type" }, { id = "f", type = "X → Y" }, { id = "S", type = "Set (Set Y)" }]
+hypotheses = [{ id = "top", type = "TopologyOn S" }]
+goal = "TopologyOn (Pullback f S)"
+statement = "TopologyOn S → TopologyOn (Pullback f S)"
+guidance = '''
+Empty and whole have evident witnesses. For intersections, combine two witnesses in Y. For the arbitrary union, try taking all open sets in Y whose preimages belong to the given family. This lets you build a union witness without choosing a representative for every member. The earlier results `[topology_preimage_intersection]` and `[topology_preimage_union]` explain how its preimage interacts with the original family.
+'''
+
+[[entries]]
+id = "topology_pullback_continuous"
+kind = "theorem"
+title = "The pullback makes the original function continuous"
+section = "5 · Building new topologies"
+variables = [{ id = "X", type = "Type" }, { id = "Y", type = "Type" }, { id = "f", type = "X → Y" }, { id = "S", type = "Set (Set Y)" }]
+hypotheses = []
+goal = "ContinuousBetween (Pullback f S) S f"
+statement = "ContinuousBetween (Pullback f S) S f"
+guidance = '''
+Once the pullback topology is known to exist, continuity has a particularly simple witness. For an arbitrary open set of the codomain, find the set in the same codomain that witnesses openness of its preimage.
+'''

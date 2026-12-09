@@ -3,6 +3,7 @@
     "∣": "\\mid", "∤": "\\nmid", "∃": "\\exists", "∀": "\\forall", "∧": "\\land",
     "∨": "\\lor", "¬": "\\neg", "↔": "\\leftrightarrow", "→": "\\to", "->": "\\to",
     "⇒": "\\Rightarrow", "⟹": "\\Longrightarrow", "⊢": "\\vdash", "=>": "\\mapsto",
+    "λ": "\\lambda", "↦": "\\mapsto", "∘": "\\circ",
     "≤": "\\le", "≥": "\\ge", "≠": "\\ne", "<=": "\\le", ">=": "\\ge", "!=": "\\ne",
     "∈": "\\in", "∉": "\\notin", "∪": "\\cup", "∩": "\\cap", "⊆": "\\subseteq", "⊂": "\\subset",
     "∅": "\\varnothing", "×": "\\times", "÷": "\\div", "*": "\\cdot", "−": "-",

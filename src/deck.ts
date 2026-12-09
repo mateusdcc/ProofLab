@@ -2,6 +2,7 @@ import { parse } from "smol-toml"
 import { invoke, isTauri } from "@tauri-apps/api/core"
 import foundations from "../examples/foundations.toml?raw"
 import naturalNumbers from "../examples/natural-numbers.toml?raw"
+import topology from "../books/topology/book.toml?raw"
 
 export type Binder = { id: string; type: string }
 export type Entry = {
@@ -12,6 +13,7 @@ export type Entry = {
   statement: string
   latex?: string
   notation?: string
+  symbol?: string
   worked?: boolean
   library?: boolean
   goal?: string
@@ -27,7 +29,7 @@ export type Entry = {
   proof?: string
 }
 
-export type Deck = { title: string; entries: Entry[]; source: string; filename: string; key: string }
+export type Deck = { title: string; entries: Entry[]; source: string; filename: string; key: string; runtime?: "mathlib" }
 export type Diagnostic = { line: number; severity: "error" | "warning" | "info"; source: string; message: string }
 export type ProofState = { line: number; depth: number; phase: "before" | "subgoal" | "final"; text: string }
 export type Subgoal = { line: number; depth: number; label: string; target: string; case?: boolean; end_line?: number; closed?: boolean | null }
@@ -61,6 +63,7 @@ export function parseDeck(source: string, filename: string): Deck {
     throw new Error("The deck needs a title and at least one [[entries]] table.")
   }
   const ids = new Set<string>()
+  const symbols = new Set<string>()
   const entries = data.entries.map((raw) => {
     const item = raw as Partial<Entry>
     if (!item || typeof item.id !== "string" || !idPattern.test(item.id) || ids.has(item.id)) {
@@ -86,6 +89,8 @@ export function parseDeck(source: string, filename: string): Deck {
       || item.proof !== undefined && typeof item.proof !== "string"
       || item.latex !== undefined && typeof item.latex !== "string"
       || item.notation !== undefined && (item.kind !== "definition" || typeof item.notation !== "string")
+      || item.symbol !== undefined && (item.kind !== "definition" || typeof item.symbol !== "string"
+        || !/^[A-Z][A-Za-z0-9_]*$/.test(item.symbol) || symbols.has(item.symbol))
       || item.worked !== undefined && typeof item.worked !== "boolean"
       || item.library !== undefined && typeof item.library !== "boolean") {
       throw new Error(`${item.id} has invalid entry metadata.`)
@@ -96,11 +101,13 @@ export function parseDeck(source: string, filename: string): Deck {
         throw new Error(`${item.id} has invalid variables or hypotheses.`)
       }
     }
+    if (item.symbol) symbols.add(item.symbol)
     return { ...item, section: item.section?.trim() || data.title } as Entry
   })
   let hash = 2166136261
   for (let i = 0; i < source.length; i++) hash = Math.imul(hash ^ source.charCodeAt(i), 16777619)
-  return { title: data.title, entries, source, filename, key: (hash >>> 0).toString(36) }
+  return { title: data.title, entries, source, filename, key: (hash >>> 0).toString(36),
+    runtime: data.runtime === "mathlib" ? "mathlib" : undefined }
 }
 
 export const previousFoundationsKey = "mb8ux6"
@@ -108,10 +115,14 @@ const bundled = parseDeck(foundations, "foundations.toml")
 export const starterDeck: Deck = { ...bundled, key: "foundations" }
 const naturalNumbersSource = parseDeck(naturalNumbers, "natural-numbers.toml")
 export const naturalNumbersDeck: Deck = { ...naturalNumbersSource, key: "natural-numbers" }
+const topologySource = parseDeck(topology, "point-set-topology.toml")
+export const topologyDeck: Deck = { ...topologySource, key: "point-set-topology" }
+export const bundledDecks = [starterDeck, naturalNumbersDeck, topologyDeck]
 
 export function openDeckSource(source: string, filename: string) {
   const parsed = parseDeck(source, filename)
   if (parsed.key === naturalNumbersSource.key) return naturalNumbersDeck
+  if (parsed.key === topologySource.key) return topologyDeck
   return parsed.key === bundled.key || (filename === bundled.filename && parsed.key === previousFoundationsKey)
     ? starterDeck : parsed
 }

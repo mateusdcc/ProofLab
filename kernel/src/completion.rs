@@ -18,7 +18,7 @@ static LEAN_ARGS: LazyLock<Regex> = LazyLock::new(|| {
     Regex::new(r"(?i)^\s*use lean\s+([A-Za-z_][A-Za-z0-9_.']*)\s+with\s+").unwrap()
 });
 static LEAN_NAME: LazyLock<Regex> =
-    LazyLock::new(|| Regex::new(r"(?i)^\s*use lean\s+([A-Za-z0-9_.']*)$").unwrap());
+    LazyLock::new(|| Regex::new(r"(?i)^\s*use lean\s+([A-Za-z0-9_.']*)[ \t]*$").unwrap());
 static TERM_START: LazyLock<Regex> = LazyLock::new(|| {
     Regex::new(r"(?i)^\s*(?:witness\s+|change goal to\s+|to show \[[A-Za-z]\w*\]:\s*)").unwrap()
 });
@@ -66,6 +66,106 @@ pub struct ArgumentItem {
     pub declaration: Option<Declaration>,
 }
 
+#[derive(Deserialize)]
+pub(crate) struct LeanApplication {
+    name: String,
+    args: Vec<String>,
+}
+
+fn rule_item(declaration: Declaration) -> ArgumentItem {
+    ArgumentItem {
+        label: declaration.name().into(),
+        insert: declaration.name().into(),
+        detail: declaration.signature().into(),
+        declaration: Some(declaration),
+    }
+}
+
+fn applicable_name(query: &str, name: &str) -> bool {
+    name == query
+        || [".mp", ".mpr"].into_iter().any(|suffix| {
+            name.strip_suffix(suffix)
+                .is_some_and(|base| query.starts_with(base) && name.starts_with(query))
+        })
+}
+
+fn matching_applications(
+    request: &ArgumentRequest,
+    query: &str,
+    rules: &[Declaration],
+    typed_args: Option<&str>,
+) -> Vec<ArgumentItem> {
+    let names: Vec<_> = rules
+        .iter()
+        .map(Declaration::name)
+        .filter(|name| applicable_name(query, name))
+        .take(3)
+        .collect();
+    if names.is_empty() || request.lookup {
+        return Vec::new();
+    }
+    let indent = request.before.len() - request.before.trim_start_matches(' ').len();
+    let mut proof = request.proof.trim_end_matches('\n').to_owned();
+    if !proof.is_empty() {
+        proof.push('\n');
+    }
+    proof.push_str(&format!("{:indent$}By assumption.", ""));
+    let line = proof.lines().count();
+    let check = CheckRequest {
+        deck: request.deck.clone(),
+        active: request.active.clone(),
+        proof,
+        proofs: request.proofs.clone(),
+        use_model: false,
+        trace_steps: false,
+        live_goals: false,
+    };
+    let Ok((mut program, compiled, false)) =
+        crate::compile_check(&check, &mut crate::model::Model::new(false), true)
+    else {
+        return Vec::new();
+    };
+    if compiled
+        .diagnostics
+        .iter()
+        .any(|diagnostic| diagnostic.severity == "error")
+    {
+        return Vec::new();
+    }
+    program
+        .suggest_applications(line, &names.join(","))
+        .into_iter()
+        .filter_map(|application| {
+            let rule = rules.iter().find(|rule| rule.name() == application.name)?;
+            let args = application
+                .args
+                .iter()
+                .map(|arg| {
+                    // Keep inserts on one ProofScript line and use the same normalization as the compiler.
+                    crate::language::term(&format!("({arg})")).ok()
+                })
+                .collect::<Option<Vec<_>>>()?
+                .join(", ");
+            if typed_args
+                .is_some_and(|typed| !args.starts_with(typed.trim_start()) && rule.name() == query)
+            {
+                return None;
+            }
+            let insert = if args.is_empty() {
+                format!("{}.", rule.name())
+            } else {
+                format!("{} with {args}.", rule.name())
+            };
+            Some(ArgumentItem {
+                label: insert.clone(),
+                insert,
+                detail: "Closes the current goal".into(),
+                declaration: Some(rule.clone()),
+            })
+        })
+        .collect()
+}
+
 pub fn argument_completion(request: &ArgumentRequest) -> Option<ArgumentCompletion> {
     if request.before.len() > 4096 || request.deck.len() > 1_048_576 {
         return None;
@@ -79,17 +179,42 @@ pub fn argument_completion(request: &ArgumentRequest) -> Option<ArgumentCompleti
     let entry = &deck.entries[position];
     let earlier = &deck.entries[..position];
     if let Some(name) = LEAN_NAME.captures(&request.before).and_then(|m| m.get(1)) {
-        let mut items = declarations(&deck, name.as_str(), request.lookup)
-            .into_iter()
-            .map(|declaration| ArgumentItem {
-                label: declaration.name().into(),
-                insert: declaration.name().into(),
-                detail: declaration.signature().into(),
-                declaration: Some(declaration),
-            })
-            .collect::<Vec<_>>();
-        items.sort_by_key(|item| (item.label != name.as_str(), item.label.clone()));
+        let mut rules = declarations(&deck, name.as_str(), request.lookup);
+        rules.sort_by(|a, b| {
+            (a.name() != name.as_str(), a.name()).cmp(&(b.name() != name.as_str(), b.name()))
+        });
+        let mut items = matching_applications(request, name.as_str(), &rules, None);
+        items.extend(rules.into_iter().map(rule_item));
         return Some(completions(&request.before, name.start(), items));
+    }
+    let lean_arguments = LEAN_ARGS.captures(&request.before);
+    let lean_rule = lean_arguments
+        .as_ref()
+        .and_then(|args| declarations(&deck, &args[1], true).into_iter().next());
+    if let (Some(args), Some(rule)) = (&lean_arguments, &lean_rule) {
+        let name = args.get(1)?;
+        let no_explicit_args = rule.explicit(0).is_none();
+        let rules = if no_explicit_args {
+            declarations(&deck, name.as_str(), false)
+        } else {
+            vec![rule.clone()]
+        };
+        let typed = (!no_explicit_args).then_some(&request.before[args.get(0)?.end()..]);
+        let mut items = matching_applications(request, name.as_str(), &rules, typed);
+        if no_explicit_args {
+            items.extend(
+                rules
+                    .into_iter()
+                    .filter(|candidate| {
+                        candidate.name() != name.as_str()
+                            && applicable_name(name.as_str(), candidate.name())
+                    })
+                    .map(rule_item),
+            );
+        }
+        if no_explicit_args || !items.is_empty() {
+            return Some(completions(&request.before, name.start(), items));
+        }
     }
 
     let terminal = if request.context.is_none() && !request.proof.trim().is_empty() {
@@ -126,7 +251,6 @@ pub fn argument_completion(request: &ArgumentRequest) -> Option<ArgumentCompleti
     if let Some(result) = case_completion(request, cases, &locals) {
         return Some(result);
     }
-    let lean_arguments = LEAN_ARGS.captures(&request.before);
     let reference_arguments = APPLICATION_ARGS.captures(&request.before);
     let (start, expected_slot) =
         if let Some(arguments) = lean_arguments.as_ref().or(reference_arguments.as_ref()) {
@@ -149,9 +273,6 @@ pub fn argument_completion(request: &ArgumentRequest) -> Option<ArgumentCompleti
         .find(term)
         .map_or(request.before.len(), |m| start + m.start());
     let typed = &request.before[from..];
-    let lean_rule = lean_arguments
-        .as_ref()
-        .and_then(|args| declarations(&deck, &args[1], true).into_iter().next());
     let expected = expected_slot.and_then(|(rule, slot, _)| {
         if let Some(rule) = lean_rule.as_ref() {
             let parameter = rule.explicit(slot)?;
@@ -383,4 +504,58 @@ fn application_end(tokens: &[regex::Match<'_>], mut next: usize, arity: usize) -
         }
     }
     Some(tokens.get(next - 1)?.end())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn lean_completion_uses_local_hypotheses_and_combines_conjunctions() {
+        let deck = r#"
+[[entries]]
+id = "exercise"
+kind = "theorem"
+goal = "B → C → A"
+variables = [{ id = "A", type = "Prop" }, { id = "B", type = "Prop" }, { id = "C", type = "Prop" }]
+hypotheses = [{ id = "equiv", type = "A ↔ B ∧ C" }]
+"#;
+        let parsed: Deck = toml::from_str(deck).unwrap();
+        if declarations(&parsed, "Iff.mpr", true).is_empty() {
+            return; // Lean is an optional external dependency of the Rust tests.
+        }
+        let prefix = "Introduce hB.\nIntroduce hC.";
+        let request = |proof: &str| ArgumentRequest {
+            deck: deck.into(),
+            active: "exercise".into(),
+            before: "Use Lean Iff.mpr".into(),
+            proof: proof.into(),
+            proofs: HashMap::new(),
+            context: None,
+            targets: Vec::new(),
+            case_names: None,
+            goal_shape: None,
+            lookup: false,
+        };
+        let suggestions = argument_completion(&request(prefix)).unwrap();
+        let suggestion = &suggestions.items[0];
+        assert_eq!(suggestion.insert, "Iff.mpr with (equiv), (⟨hB, hC⟩).");
+        let completed = crate::check_warm(&CheckRequest {
+            deck: deck.into(),
+            active: "exercise".into(),
+            proof: format!("{prefix}\nUse Lean {}", suggestion.insert),
+            proofs: HashMap::new(),
+            use_model: false,
+            trace_steps: false,
+            live_goals: false,
+        });
+        assert_eq!(completed.status, "verified", "{:?}", completed.diagnostics);
+        let missing = argument_completion(&request("Introduce hB.")).unwrap();
+        assert!(
+            missing
+                .items
+                .iter()
+                .all(|candidate| !candidate.insert.ends_with('.'))
+        );
+    }
 }

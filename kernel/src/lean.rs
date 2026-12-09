@@ -38,6 +38,8 @@ impl Program {
                 "import Lean.DocString\n",
                 "import Lean.Elab.Command\n",
                 "import Lean.Meta.Basic\n",
+                "import Lean.Meta.Tactic.Apply\n",
+                "import Lean.Meta.Tactic.Assumption\n",
                 include_str!("trace.lean"),
                 "\n",
                 include_str!("declarations.lean"),
@@ -95,6 +97,42 @@ set_option linter.unusedTactic false",
             .map(|line| line.lean.as_str())
             .collect::<Vec<_>>()
             .join("\n")
+    }
+
+    pub(crate) fn suggest_applications(
+        &mut self,
+        line: usize,
+        names: &str,
+    ) -> Vec<crate::completion::LeanApplication> {
+        if let Some(step) = self.lines.iter_mut().find(|step| {
+            step.source == Some(line) && step.display && step.lean.trim() == "assumption"
+        }) {
+            let indent = step.lean.len() - step.lean.trim_start().len();
+            step.lean = format!("{:indent$}prooflab_internal_try_rules \"{names}\"", "");
+        } else {
+            return Vec::new();
+        }
+        let timeout = Duration::from_secs(if self.mathlib { 45 } else { 18 });
+        warm::check(warm::Lane::Full, self.mathlib, &self.source(), timeout)
+            .and_then(Result::ok)
+            .and_then(|messages| {
+                // The unfinished proof can report open goals. Other errors can invalidate its local context.
+                if messages.iter().any(|message| {
+                    message.severity == "error" && !message.data.starts_with("unsolved goals")
+                }) {
+                    return None;
+                }
+                messages.into_iter().find_map(|message| {
+                    let origin = message
+                        .pos
+                        .and_then(|pos| self.lines.get(pos.line.checked_sub(1)?))?;
+                    if origin.source != Some(line) || message.severity != "information" {
+                        return None;
+                    }
+                    serde_json::from_str(&message.data).ok()
+                })
+            })
+            .unwrap_or_default()
     }
 
     pub(crate) fn axioms(&mut self, name: &str) {

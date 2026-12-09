@@ -202,6 +202,49 @@ fn check_inner(
     model: &mut model::Model,
     lane: Option<warm::Lane>,
 ) -> Result<CheckResult, String> {
+    let (program, mut result, definition) = compile_check(request, model, lane.is_some())?;
+    if result
+        .diagnostics
+        .iter()
+        .any(|diagnostic| diagnostic.severity == "error")
+    {
+        return Ok(result);
+    }
+    lean::verify(program, &mut result, definition, lane);
+    for case in result.subgoals.iter_mut().filter(|goal| goal.case) {
+        if let Some(target) = result
+            .states
+            .iter()
+            .find(|state| {
+                state.line == case.line && state.phase == "before" && state.depth == case.depth + 1
+            })
+            .and_then(|state| {
+                state
+                    .text
+                    .split_once("\n⊢ ")
+                    .map(|(_, target)| target)
+                    .or_else(|| state.text.strip_prefix("⊢ "))
+            })
+        {
+            case.target = target.to_string();
+        }
+    }
+    if result.status == "verified"
+        && result
+            .diagnostics
+            .iter()
+            .any(|message| message.source == "Local model")
+    {
+        result.status = "open";
+    }
+    Ok(result)
+}
+
+fn compile_check(
+    request: &CheckRequest,
+    model: &mut model::Model,
+    warm: bool,
+) -> Result<(lean::Program, CheckResult, bool), String> {
     if request.deck.len() > 1_048_576 || request.proof.len() > 65_536 {
         return Err("The deck or proof exceeds the supported size.".into());
     }
@@ -229,7 +272,7 @@ fn check_inner(
     let active = &deck.entries[index];
     let explain = request.trace_steps && active.kind != "definition";
     let mathlib = deck.runtime == Runtime::Mathlib;
-    let mut program = lean::Program::new(explain || lane.is_some(), mathlib);
+    let mut program = lean::Program::new(explain || warm, mathlib);
     let mut diagnostics = Vec::new();
     let mut subgoals = Vec::new();
     let mut needed = HashSet::new();
@@ -344,7 +387,7 @@ fn check_inner(
         );
     }
     program.axioms(&format!("prooflab_{}", active.id));
-    let mut result = CheckResult {
+    let result = CheckResult {
         status: "error",
         lean: program.display(),
         diagnostics,
@@ -353,41 +396,7 @@ fn check_inner(
         subgoals,
         translated: model.translated,
     };
-    if result
-        .diagnostics
-        .iter()
-        .any(|diagnostic| diagnostic.severity == "error")
-    {
-        return Ok(result);
-    }
-    lean::verify(program, &mut result, active.kind == "definition", lane);
-    for case in result.subgoals.iter_mut().filter(|goal| goal.case) {
-        if let Some(target) = result
-            .states
-            .iter()
-            .find(|state| {
-                state.line == case.line && state.phase == "before" && state.depth == case.depth + 1
-            })
-            .and_then(|state| {
-                state
-                    .text
-                    .split_once("\n⊢ ")
-                    .map(|(_, target)| target)
-                    .or_else(|| state.text.strip_prefix("⊢ "))
-            })
-        {
-            case.target = target.to_string();
-        }
-    }
-    if result.status == "verified"
-        && result
-            .diagnostics
-            .iter()
-            .any(|message| message.source == "Local model")
-    {
-        result.status = "open";
-    }
-    Ok(result)
+    Ok((program, result, active.kind == "definition"))
 }
 
 fn gather_dependencies(

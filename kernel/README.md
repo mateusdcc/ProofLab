@@ -45,11 +45,11 @@ flowchart LR
     Check --> Compile
     Warm --> Lean["Persistent Lean frontend"]
     Check --> Once["One-shot Lean subprocess"]
-    Args -->|"Lean declarations"| Lookup["Lean completion worker"]
+    Args -->|"Lean declarations"| Warm
     Inline -->|"one or more calls"| Check
 ```
 
-The language server runs syntax linting when an editor sends document changes. Completion uses the proof prefix and cursor position to select valid case headers, clauses, names, and structural proof steps. The desktop sends its existing checked goal and context when available. For `Use Lean`, the kernel queries declarations in the selected Lean runtime on a separate worker. The same lookup supplies the hover signature and the explicit parameter type for the active argument. [Language server](src/bin/prooflab-lsp.rs) · [Contextual completion](src/contextual.rs) · [Lean declaration lookup](src/declarations.lean)
+The language server runs syntax linting when an editor sends document changes. Completion uses the proof prefix and cursor position to select valid case headers, clauses, names, and structural proof steps. The desktop sends its existing checked goal and context when available. For `Use Lean`, the kernel queries declarations through the shared Lean runner. The same lookup supplies the hover signature and the explicit parameter type for the active argument. [Language server](src/bin/prooflab-lsp.rs) · [Contextual completion](src/contextual.rs) · [Lean declaration lookup](src/declarations.lean)
 
 ## One proof check
 
@@ -107,8 +107,11 @@ The compiler uses an indentation stack to track hypotheses, named subgoals, and 
 ```mermaid
 flowchart LR
     Program["Generated Lean program"] --> Mode{"Execution mode"}
-    Mode -->|"editor"| Lane["Select worker by runtime and check type"]
-    Lane --> Previous["Use the previous Lean frontend snapshot when available"]
+    Mode -->|"editor"| Lane["Select a core lane or the shared Mathlib worker"]
+    Lane --> Header{"Same runtime and imports?"}
+    Header -->|"yes"| Previous["Use the previous Lean frontend snapshot"]
+    Header -->|"no or no worker"| Start["Start a fresh Lean process"]
+    Start --> Incremental
     Previous --> Incremental["Reuse unchanged imports and commands"]
     Incremental --> Reply["Read JSON diagnostics and traces from the worker"]
     Lane -->|"worker unavailable"| Files
@@ -128,7 +131,9 @@ flowchart LR
     Axioms --> Result
 ```
 
-The editor starts its Lean workers on demand. Goals and full checks use separate workers so a model translation or a full proof check can proceed while the goal pane updates. Lean’s incremental frontend decides which parts of the previous snapshot it can reuse. The worker and one-shot runner share diagnostic mapping and the axiom audit. Both runtimes pass `-j 1` and limit Lean to 4096 MB. The Lean response wait limit is 18 seconds for core and 45 seconds for Mathlib. Mathlib runtime setup prepares the pinned Lake project and downloads the selected modules’ build cache before checking. [Persistent runner](src/warm.rs) · [Lean frontend](src/worker.lean) · [One-shot runner and output mapping](src/lean.rs) · [Runtime setup](src/runtime.rs)
+The desktop kernel starts up to two Lean workers on demand. Core goals and full checks have separate lanes. Mathlib shares one worker across proof, definition, and declaration requests to keep a single copy of its environment. Each process reuses a stable import header and the latest incremental snapshot. The kernel replaces it when the runtime or header changes and recycles it after 512 checks or when an idle sample finds at least 3 GiB of resident memory on macOS or Linux. The foreground worker exits after about one minute of inactivity and the secondary core worker after about 15 seconds. [Persistent runner](src/warm.rs) · [Lean frontend](src/worker.lean)
+
+The worker and one-shot runner share diagnostic mapping and the axiom audit. Both runtimes pass `-j 1` and limit Lean to 4096 MB. The Lean response wait limit is 18 seconds for core and 45 seconds for Mathlib. Mathlib runtime setup prepares the pinned Lake project and downloads the selected modules’ build cache before checking. [One-shot runner and output mapping](src/lean.rs) · [Runtime setup](src/runtime.rs)
 
 ## Model translation and next-line suggestions
 

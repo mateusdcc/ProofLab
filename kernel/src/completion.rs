@@ -299,7 +299,7 @@ fn terminal_state(request: &ArgumentRequest) -> Option<String> {
             trace_steps: true,
             live_goals: false,
         },
-        Some(warm::Lane::Assist),
+        Some(warm::Lane::Full),
     );
     let depth = (request.before.len() - request.before.trim_start().len()) / 2 + 1;
     result

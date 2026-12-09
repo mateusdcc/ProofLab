@@ -14,8 +14,8 @@ unsafe def main : IO Unit := do
     | .error error => output.putStrLn (Json.mkObj [("failure", toJson error)]).compress
     | .ok code =>
       let context := Parser.mkInputContext code "<stdin>"
-      -- An import clears this flag. Check requests can have different headers,
-      -- for example when switching between a definition and a traced proof.
+      -- Importing extensions clears this flag. Enable it before handing the
+      -- document to the frontend, which may need to initialize the imports.
       Lean.enableInitializersExecution
       let snapshot ← Language.Lean.process (fun header => pure (.ok {
         imports := header.imports

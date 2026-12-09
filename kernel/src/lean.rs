@@ -16,7 +16,7 @@ pub(crate) struct Program {
 }
 
 impl Program {
-    pub(crate) fn new(explain: bool, mathlib: bool) -> Self {
+    pub(crate) fn new(support_tools: bool, mathlib: bool) -> Self {
         let mut program = Self {
             lines: Vec::new(),
             mathlib,
@@ -27,15 +27,30 @@ impl Program {
                 program.push(&format!("import {module}"), None);
             }
         }
-        if explain {
-            program
-                .lines
-                .extend(include_str!("trace.lean").lines().map(|lean| Line {
-                    lean: lean.to_string(),
+        if support_tools {
+            // Keep the complete header and helper prelude identical between
+            // interactive proof checks, definitions and declaration lookups.
+            // Lean's incremental frontend retains each imported environment.
+            for line in concat!(
+                "import Lean.Elab.Tactic.Basic\n",
+                "import Lean.Meta.PPGoal\n",
+                "import Lean.Meta.WHNF\n",
+                "import Lean.DocString\n",
+                "import Lean.Elab.Command\n",
+                "import Lean.Meta.Basic\n",
+                include_str!("trace.lean"),
+                "\n",
+                include_str!("declarations.lean"),
+            )
+            .lines()
+            {
+                program.push_line(Line {
+                    lean: line.into(),
                     source: None,
                     phase: None,
                     display: false,
-                }));
+                });
+            }
         }
         if mathlib {
             program.push(
@@ -62,6 +77,15 @@ set_option linter.unusedTactic false",
 
     pub(crate) fn push_line(&mut self, line: Line) {
         self.lines.push(line);
+    }
+
+    pub(crate) fn source(&self) -> String {
+        let mut source = String::new();
+        for line in &self.lines {
+            source.push_str(&line.lean);
+            source.push('\n');
+        }
+        source
     }
 
     pub(crate) fn display(&self) -> String {
@@ -117,16 +141,7 @@ pub(crate) fn verify(
     lane: Option<warm::Lane>,
 ) {
     let timeout = Duration::from_secs(if program.mathlib { 45 } else { 18 });
-    let live = lane.and_then(|lane| {
-        let mut source = program
-            .lines
-            .iter()
-            .map(|line| line.lean.as_str())
-            .collect::<Vec<_>>()
-            .join("\n");
-        source.push('\n');
-        warm::check(lane, program.mathlib, &source, timeout)
-    });
+    let live = lane.and_then(|lane| warm::check(lane, program.mathlib, &program.source(), timeout));
     let execution = match live {
         Some(result) => result.map(|messages| {
             let success = !messages.iter().any(|message| message.severity == "error");

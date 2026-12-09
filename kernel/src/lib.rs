@@ -229,7 +229,7 @@ fn check_inner(
     let active = &deck.entries[index];
     let explain = request.trace_steps && active.kind != "definition";
     let mathlib = deck.runtime == Runtime::Mathlib;
-    let mut program = lean::Program::new(explain, mathlib);
+    let mut program = lean::Program::new(explain || lane.is_some(), mathlib);
     let mut diagnostics = Vec::new();
     let mut subgoals = Vec::new();
     let mut needed = HashSet::new();

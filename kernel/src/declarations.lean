@@ -1,6 +1,3 @@
-import Lean.DocString
-import Lean.Elab.Command
-import Lean.Meta.Basic
 open Lean Meta Elab Command
 
 private def isCandidate (name : Name) (info : ConstantInfo) : Bool :=

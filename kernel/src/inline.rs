@@ -22,7 +22,7 @@ pub fn inline_completion(mut request: InlineRequest) -> Option<String> {
     }
     request.context.use_model = false;
     request.context.trace_steps = true;
-    let before = check_with(&request.context, Some(warm::Lane::Assist));
+    let before = check_with(&request.context, Some(warm::Lane::Full));
     if before.status != "open" || has_pending_model(&before) {
         return None;
     }
@@ -50,7 +50,7 @@ pub fn inline_completion(mut request: InlineRequest) -> Option<String> {
     for candidate in candidates {
         request.context.proof.truncate(prefix);
         request.context.proof.push_str(&candidate);
-        let after = check_with(&request.context, Some(warm::Lane::Assist));
+        let after = check_with(&request.context, Some(warm::Lane::Full));
         if after.status == "verified"
             || (after.status == "open"
                 && !has_pending_model(&after)
@@ -59,7 +59,7 @@ pub fn inline_completion(mut request: InlineRequest) -> Option<String> {
             if has_following_steps {
                 request.context.proof.push('\n');
                 request.context.proof.push_str(&request.following);
-                let full = check_with(&request.context, Some(warm::Lane::Assist));
+                let full = check_with(&request.context, Some(warm::Lane::Full));
                 if !matches!(full.status, "open" | "verified") || has_pending_model(&full) {
                     continue;
                 }

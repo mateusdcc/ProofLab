@@ -1,7 +1,3 @@
-import Lean.Elab.Tactic.Basic
-import Lean.Meta.PPGoal
-import Lean.Meta.WHNF
-
 namespace ProofLabTrace
 
 open Lean Meta Elab Tactic

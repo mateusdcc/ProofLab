@@ -1,4 +1,4 @@
-use crate::{Deck, Runtime, runtime, warm};
+use crate::{Deck, Runtime, lean::Program, warm};
 use serde::{Deserialize, Serialize};
 use std::time::Duration;
 
@@ -46,19 +46,16 @@ pub(crate) fn declarations(deck: &Deck, name: &str, exact: bool) -> Vec<Declarat
         return Vec::new();
     }
     let mathlib = deck.runtime == Runtime::Mathlib;
-    let mut source = String::from("import Init\n");
-    if mathlib {
-        for module in runtime::MATHLIB_MODULES {
-            source.push_str(&format!("import {module}\n"));
-        }
-    }
-    source.push_str(include_str!("declarations.lean"));
-    source.push_str(&format!(
-        "\n#prooflab_lookup \"{name}\"{}\n",
-        if exact { " exact" } else { "" }
-    ));
+    let mut program = Program::new(true, mathlib);
+    program.push(
+        &format!(
+            "#prooflab_lookup \"{name}\"{}",
+            if exact { " exact" } else { "" }
+        ),
+        None,
+    );
     let timeout = Duration::from_secs(if mathlib { 45 } else { 18 });
-    warm::check(warm::Lane::Declarations, mathlib, &source, timeout)
+    warm::check(warm::Lane::Full, mathlib, &program.source(), timeout)
         .and_then(Result::ok)
         .and_then(|messages| {
             messages

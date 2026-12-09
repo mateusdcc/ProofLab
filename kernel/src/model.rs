@@ -228,7 +228,7 @@ fn translate(
         "model": model,
         "think": false,
         "stream": false,
-        "keep_alive": "10m",
+        "keep_alive": "30s",
         "format": {
             "type": "object",
             "properties": {

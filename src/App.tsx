@@ -23,28 +23,38 @@ import { layoutFields, resolvedLayout, themeNames, themeLayouts } from "./themes
 import { Button, CommandDialog, CommandGroup, CommandItem, TabsContent } from "./components/ui/workspace"
 import { BookMarketplace, BookSwitcher } from "./components/BookMarketplace"
 import { composeBook, errorMessage, isExercise, loadBookLibrary, readBookSession, saveBookSession, type ReadingDeck } from "./books"
+import { InspectorCache, type GoalTrace } from "./inspectorCache"
 
 const DocsWorkspace = lazy(() => import("./components/DocsWorkspace"))
 
 type Palette = "commands" | "symbols" | "themes" | "language" | "docs" | null
 type Session = { proofs: Proofs; verified: string[]; active?: string }
-type GoalTrace = { source: string; result: CheckResult; previous?: ReturnType<typeof inspectProof> }
-type InspectorSnapshot = {
-  source: string
-  result: CheckResult | null
-  goalTrace: GoalTrace | null
-  cursor: { line: number; column: number }
-  inspected: { line: number; column: number }
-  scopeTrace: GoalTrace | null
-  tab: string
-}
-
 const blankSession: Session = { proofs: {}, verified: [] }
 const noDiagnostics: CheckResult["diagnostics"] = []
 const native = isTauri()
 const mac = /Mac/.test(navigator.platform)
 const mod = mac ? "⌘" : "Ctrl"
 const sampleId = "linear_equation"
+
+type CheckQueue = { running: boolean; next?: () => Promise<void> }
+
+function queueCheck(queue: CheckQueue, check: () => Promise<void>) {
+  // A request that hasn't started only needs to check the latest draft.
+  queue.next = check
+  if (queue.running) return
+  queue.running = true
+  void (async () => {
+    try {
+      while (queue.next) {
+        const next = queue.next
+        queue.next = undefined
+        await next()
+      }
+    } finally {
+      queue.running = false
+    }
+  })()
+}
 
 type SavedDeck = { source: string; filename: string; bundled?: string; bookId?: string }
 
@@ -165,9 +175,9 @@ function App() {
   const saveError = useSessionSave(deck, session)
   const scheduledCheck = useRef<number | undefined>(undefined)
   const latestJob = useRef(0)
-  const inFlight = useRef<Promise<void> | null>(null)
-  const goalQueue = useRef<{ running: boolean; next?: () => Promise<void> }>({ running: false })
-  const inspectorCache = useRef(new Map<string, InspectorSnapshot>())
+  const fullQueue = useRef<CheckQueue>({ running: false })
+  const goalQueue = useRef<CheckQueue>({ running: false })
+  const [inspectorCache] = useState(() => new InspectorCache())
   const inspectorPane = useRef<HTMLElement>(null)
   const inspectorScroll = useRef(new Map<string, number>())
 
@@ -246,7 +256,7 @@ function App() {
       setChecking(false)
       return
     }
-    const cached = inspectorCache.current.get(cacheKey)
+    const cached = inspectorCache.get(cacheKey)
     if (cached?.source === source && cached.result) return
     latestJob.current++
     setResult(null)
@@ -294,10 +304,10 @@ function App() {
     // Only the latest waiting prefix needs a check. Independent full checks can
     // continue while the goal lane follows the cursor.
     const queue = goalQueue.current
-    queue.next = async () => {
+    const check = async () => {
       if (canceled) return
       if (coversDraft && latestJob.current === queuedAt) {
-        await executeCheck(false, true)
+        await executeCheck(false, true, true)
         return
       }
       try {
@@ -310,21 +320,11 @@ function App() {
         }
       } catch { /* The full check reports errors and availability. */ }
     }
-    if (!queue.running) {
-      queue.running = true
-      void (async () => {
-        try {
-          while (queue.next) {
-            const next = queue.next
-            queue.next = undefined
-            await next()
-          }
-        } finally {
-          queue.running = false
-        }
-      })()
+    queueCheck(queue, check)
+    return () => {
+      canceled = true
+      if (queue.next === check) queue.next = undefined
     }
-    return () => { canceled = true }
   }, [scopedDeck, entry, viewerOpen, showInlineGoals, isDefinition, prefix, boundary, checkedPrefix, canCheck, coversDraft])
 
   function openDoc(doc: ReferenceDoc) {
@@ -381,14 +381,12 @@ function App() {
     })
   }
 
-  function executeCheck(useModel: boolean, liveGoals = false) {
+  function executeCheck(useModel: boolean, liveGoals = false, inGoalQueue = false) {
     if (!canCheck) return
     window.clearTimeout(scheduledCheck.current)
     const job = ++latestJob.current
     setChecking(true)
-    const pending = liveGoals ? null : inFlight.current
-    const request = (async () => {
-      await pending
+    const request = async () => {
       if (job !== latestJob.current) return
       try {
         const checked = await checkProof(scopedDeck, entry, source, proofInputs, useModel, liveGoals)
@@ -414,19 +412,26 @@ function App() {
       } finally {
         if (job === latestJob.current) setChecking(false)
       }
-    })()
-    if (!liveGoals) inFlight.current = request
-    return request
+    }
+    if (inGoalQueue) return request()
+    queueCheck(liveGoals ? goalQueue.current : fullQueue.current, request)
   }
 
   function rememberInspectorScroll() {
     const container = inspectorScrollContainer(inspectorPane.current)
-    if (container) inspectorScroll.current.set(inspectorTabKey, container.scrollTop)
+    if (!container) return
+    const positions = inspectorScroll.current
+    positions.delete(inspectorTabKey)
+    positions.set(inspectorTabKey, container.scrollTop)
+    if (positions.size > 96) {
+      const oldest = positions.keys().next().value
+      if (oldest !== undefined) positions.delete(oldest)
+    }
   }
 
   function rememberInspector() {
     rememberInspectorScroll()
-    inspectorCache.current.set(cacheKey, {
+    inspectorCache.set(cacheKey, {
       source, result: result?.status === "unavailable" ? null : result, goalTrace, cursor,
       inspected, scopeTrace, tab: inspectorTab,
     })
@@ -434,7 +439,7 @@ function App() {
 
   function restoreInspector(nextDeck: Deck, nextEntry: Entry, nextSession: Session) {
     const nextSource = proofSource(nextEntry, nextSession)
-    const cached = inspectorCache.current.get(inspectorKey(nextDeck, nextEntry))
+    const cached = inspectorCache.get(inspectorKey(nextDeck, nextEntry))
     const saved = cached?.source === nextSource ? cached : undefined
     const position = saved?.cursor ?? initialCursor(nextDeck, nextEntry, nextSource)
     setResult(saved?.result ?? null)
@@ -464,17 +469,17 @@ function App() {
     latestJob.current++
     setChecking(canCheck)
     setResult(null)
-    inspectorCache.current.delete(cacheKey)
+    inspectorCache.delete(cacheKey)
     if (deck.book) {
-      for (const key of inspectorCache.current.keys()) {
-        if (key.startsWith("book:") && !key.startsWith(`${deck.key}:`)) inspectorCache.current.delete(key)
+      for (const key of inspectorCache.keys()) {
+        if (key.startsWith("book:") && !key.startsWith(`${deck.key}:`)) inspectorCache.delete(key)
       }
     }
     // Later propositions can depend on this draft. Preserve their cursor and tab while dropping checks.
     for (const later of deck.entries.slice(position + 1)) {
       const key = inspectorKey(deck, later)
-      const cached = inspectorCache.current.get(key)
-      if (cached) inspectorCache.current.set(key, { ...cached, result: null, goalTrace: null, scopeTrace: null })
+      const cached = inspectorCache.peek(key)
+      if (cached) inspectorCache.set(key, { ...cached, result: null, goalTrace: null, scopeTrace: null })
     }
     // Keep the displayed goal while Lean checks the newly edited prefix.
     setGoalTrace((trace) => trace && checkedPrefix ? { ...trace, previous: inspection } : trace)

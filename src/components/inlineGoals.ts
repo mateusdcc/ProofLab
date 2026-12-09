@@ -2,6 +2,8 @@ import { StateEffect, StateField } from "@codemirror/state"
 import { Decoration, EditorView, ViewPlugin, WidgetType, type DecorationSet } from "@codemirror/view"
 import { addMathTitles, explainMath, type MathNotation } from "../leanNotation"
 
+const pendingRenders = new WeakMap<HTMLElement, AbortController>()
+
 class GoalAnnotation extends WidgetType {
   constructor(readonly targets: string[], readonly math?: ReturnType<typeof explainMath>) { super() }
 
@@ -35,13 +37,23 @@ class GoalAnnotation extends WidgetType {
 
     const { math } = this
     if (math) {
-      void import("../mathjax").then(({ renderMath }) => renderMath(math.tex)).then((rendered) => {
-        if (!anchor.isConnected || rendered.querySelector('[data-mml-node="merror"]')) return
+      const controller = new AbortController()
+      const { signal } = controller
+      pendingRenders.set(anchor, controller)
+      void import("../mathjax").then(({ renderMath }) =>
+        signal.aborted ? undefined : renderMath(math.tex, signal)
+      ).then((rendered) => {
+        if (!rendered || signal.aborted || !anchor.isConnected || rendered.querySelector('[data-mml-node="merror"]')) return
         addMathTitles(rendered, math.labels)
         formula.replaceChildren(rendered)
-      }).catch(() => { /* The plain text remains available. */ })
+      }).catch(() => { /* The plain text remains available. */ }).finally(() => pendingRenders.delete(anchor))
     }
     return anchor
+  }
+
+  destroy(anchor: HTMLElement) {
+    pendingRenders.get(anchor)?.abort()
+    pendingRenders.delete(anchor)
   }
 }
 

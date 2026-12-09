@@ -26,22 +26,25 @@ export function MathFormula({ text, latex, notation, leanSource, display = false
   useEffect(() => {
     const element = host.current
     if (!element || !text) return
-    let revision = 0
+    let pending: AbortController | undefined
     let measured = ""
     const { tex, labels } = explainMath(text, notation, latex, leanSource, bindings)
     const formula = (display ? "\\displaystyle " : "") + tex
     const render = () => {
-      const width = element.clientWidth
-      const em = parseFloat(getComputedStyle(element).fontSize)
+      const width = wrap ? element.clientWidth : 0
+      const em = wrap ? parseFloat(getComputedStyle(element).fontSize) : 0
       if (wrap && (!width || !em)) return
       const measurement = wrap ? width + ":" + em : "inline"
       if (measured === measurement) return
       measured = measurement
-      const ticket = ++revision
+      pending?.abort()
+      const controller = new AbortController()
+      pending = controller
+      const { signal } = controller
       void import("../mathjax").then(({ renderMath }) =>
-        ticket === revision ? renderMath(formula, wrap ? { width, em } : undefined) : undefined
+        signal.aborted ? undefined : renderMath(formula, signal, wrap ? { width, em } : undefined)
       ).then((node) => {
-        if (!node || ticket !== revision || node.querySelector('[data-mml-node="merror"]')) return
+        if (!node || signal.aborted || node.querySelector('[data-mml-node="merror"]')) return
         node.setAttribute("aria-hidden", "true")
         addMathTitles(node, labels)
         element.replaceChildren(node)
@@ -52,7 +55,7 @@ export function MathFormula({ text, latex, notation, leanSource, display = false
     render()
     const observer = wrap ? new ResizeObserver(render) : undefined
     observer?.observe(element)
-    return () => { revision++; observer?.disconnect() }
+    return () => { pending?.abort(); observer?.disconnect() }
   }, [display, latex, notation, leanSource, text, wrap, bindings, interactive])
 
   return <span className={wrap ? "math-formula math-formula-wrap" : "math-formula"} role="math" aria-label={text}

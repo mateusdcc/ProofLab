@@ -34,7 +34,7 @@ function mathDocument(wrap: boolean) {
   return mathjax.document(document, {
     InputJax: new TeX({ packages: ["base", "ams", "prooflab-symbols"] }),
     OutputJax: new SVG({
-      fontCache: "none", displayAlign: "left", displayOverflow: wrap ? "linebreak" : "overflow",
+      fontCache: "local", displayAlign: "left", displayOverflow: wrap ? "linebreak" : "overflow",
       linebreaks: { inline: false },
     }),
   })
@@ -42,16 +42,20 @@ function mathDocument(wrap: boolean) {
 const equations = mathDocument(false)
 let wrappingEquations: ReturnType<typeof mathDocument> | undefined
 
-let pending: Promise<unknown> = Promise.resolve()
+let pending: Promise<void> = Promise.resolve()
+let renderID = 0
 
-export function renderMath(tex: string, layout?: { width: number; em: number }) {
+export function renderMath(tex: string, signal: AbortSignal, layout?: { width: number; em: number }) {
   const render = pending.then(() => {
-    if (!layout) return equations.convertPromise(tex, { display: false })
-    wrappingEquations ??= mathDocument(true)
-    return wrappingEquations.convertPromise(tex, {
+    if (signal.aborted) return
+    const document = layout ? (wrappingEquations ??= mathDocument(true)) : equations
+    // Glyph IDs must be unique across the wrapping and inline SVG documents.
+    document.outputJax.options.localID = `prooflab-${++renderID}`
+    if (!layout) return document.convertPromise(tex, { display: false })
+    return document.convertPromise(tex, {
       display: true, containerWidth: layout.width, em: layout.em, ex: layout.em / 2,
     })
   })
-  pending = render.catch(() => {})
-  return render as Promise<HTMLElement>
+  pending = render.then(() => {}, () => {})
+  return render as Promise<HTMLElement | undefined>
 }

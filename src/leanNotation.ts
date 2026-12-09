@@ -22,6 +22,7 @@ export function deckNotation(deck: Deck): MathNotation {
 }
 
 const identifier = /^[\p{L}_][\p{L}\p{N}_']*(?:\.[\p{L}_][\p{L}\p{N}_']*)*$/u
+const indexedVariable = /^(\p{L})_([0-9]+)$/u
 const bindingOperator = /^(?:[+\-−*/%÷×⊕⊗^¬]|\^\s*\d+)$/
 
 function renderToken(token: string) {
@@ -31,6 +32,8 @@ function renderToken(token: string) {
     const [numerator, denominator] = token.split("/").map((part) => part.trim())
     return "\\frac{" + numerator + "}{" + denominator + "}"
   }
+  const indexed = indexedVariable.exec(token)
+  if (indexed) return `${indexed[1]}_{${indexed[2]}}`
   if (identifier.test(token) && /^[A-Za-z_][\s\S]/.test(token)) {
     return "\\operatorname{" + token.replaceAll("_", "\\_") + "}"
   }

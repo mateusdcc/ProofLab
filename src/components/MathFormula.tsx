@@ -48,8 +48,7 @@ export function MathFormula({ text, latex, notation, leanSource, display = false
         node.setAttribute("aria-hidden", "true")
         addMathTitles(node, labels)
         element.replaceChildren(node)
-        if (wrap && element.scrollWidth > width + 2) element.textContent = text
-        else if (interactive) addSymbolHitAreas(node)
+        if (interactive) addSymbolHitAreas(node)
       }).catch(() => { /* The plain-text expression remains available. */ })
     }
     render()

@@ -187,7 +187,7 @@ kbd { font-size: 10px; padding: 2px 5px; line-height: 1.15; border: 1px solid va
 .math-formula mjx-container { display: inline-block; max-width: 100%; }
 .math-formula svg { max-width: 100%; }
 .math-formula-wrap, .math-formula-wrap > span { display: block; min-width: 0; }
-.math-formula-wrap > span { white-space: pre-wrap; overflow-wrap: anywhere; }
+.math-formula-wrap > span { white-space: pre-wrap; overflow-wrap: anywhere; overflow-x: auto; }
 .math-formula-wrap mjx-container[display="true"] { display: block; margin: 0; text-align: left; }
 .math-formula-wrap svg { max-width: none; }
 .proposition-status { display: flex; align-items: center; flex-wrap: wrap; gap: 6px; }
